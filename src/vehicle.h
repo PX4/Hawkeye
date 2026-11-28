@@ -185,6 +185,12 @@ void vehicle_draw_correlation_curtain(
     const vehicle_t *va, const vehicle_t *vb,
     const theme_t *theme, Vector3 cam_pos);
 
+// Curtain edges follow trail_mode. curtain_on holds speed ribbons at a fixed width.
+void vehicle_set_curtain_mode(int trail_mode, bool curtain_on);
+
+// Curtain columns start at trail time t. Default 0 draws the whole trail.
+void vehicle_curtain_start(float t);
+
 // Draw thick correlation line between two vehicles at current positions.
 void vehicle_draw_correlation_line(
     const vehicle_t *va, const vehicle_t *vb);
