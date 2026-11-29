@@ -85,32 +85,18 @@ static void send_command_long(mavlink_receiver_t *recv, uint16_t command,
     }
 }
 
-static void set_pose_stream_interval(mavlink_receiver_t *recv, float interval_us) {
-    send_command_long(recv, MAV_CMD_SET_MESSAGE_INTERVAL,
-                      MAVLINK_MSG_ID_ATTITUDE_QUATERNION, interval_us);
-    send_command_long(recv, MAV_CMD_SET_MESSAGE_INTERVAL,
-                      MAVLINK_MSG_ID_GLOBAL_POSITION_INT, interval_us);
-}
-
 // On connect, ask the vehicle for everything Hawkeye renders. HOME_POSITION is a
 // one-shot (the origin). ATTITUDE_QUATERNION + GLOBAL_POSITION_INT are the standard
 // pose stream a real vehicle (and non-SIH SITL) emits; we request them at a fixed
-// rate so they arrive without GCS-side config. 
-
-// A SIH sim already pushes HIL_STATE_QUATERNION unprompted, and PX4 honours
-// SET_MESSAGE_INTERVAL on any MAVLink instance, including the SIH display link. So the
-// pose stream is only requested when HIL hasn't been seen yet; if HIL shows up after
-// the request, the HIL handler stops the stream again.
+// rate so they arrive without GCS-side config. A SIH sim pushes HIL_STATE_QUATERNION
+// unprompted and sends this EKF pose stream only when asked, so the request is always made.
 static void request_telemetry(mavlink_receiver_t *recv) {
     send_command_long(recv, MAV_CMD_REQUEST_MESSAGE,
                       MAVLINK_MSG_ID_HOME_POSITION, 0);
-    if (recv->hil_seen) {
-        printf("Requested HOME_POSITION from system %u (SIH: using HIL_STATE_QUATERNION)\n",
-               recv->sysid);
-        return;
-    }
-    set_pose_stream_interval(recv, STREAM_INTERVAL_US);
-    recv->pose_streams_requested = true;
+    send_command_long(recv, MAV_CMD_SET_MESSAGE_INTERVAL,
+                      MAVLINK_MSG_ID_ATTITUDE_QUATERNION, STREAM_INTERVAL_US);
+    send_command_long(recv, MAV_CMD_SET_MESSAGE_INTERVAL,
+                      MAVLINK_MSG_ID_GLOBAL_POSITION_INT, STREAM_INTERVAL_US);
     printf("Requested HOME_POSITION + attitude/position streams from system %u\n", recv->sysid);
 }
 
@@ -250,18 +236,8 @@ void mavlink_receiver_poll(mavlink_receiver_t *recv) {
                         mavlink_hil_state_quaternion_t hil;
                         mavlink_msg_hil_state_quaternion_decode(&msg, &hil);
 
-                        if (!recv->hil_seen) {
-                            recv->hil_seen = true;
-                            // HIL carries no relative altitude; drop any value a standard
-                            // pose message wrote before the first HIL packet arrived.
-                            recv->state.relative_alt_valid = false;
-                            if (recv->pose_streams_requested) {
-                                set_pose_stream_interval(recv, -1.0f);   // -1 = stop
-                                recv->pose_streams_requested = false;
-                                printf("System %u is a SIH sim: stopped attitude/position "
-                                       "streams, using HIL_STATE_QUATERNION\n", recv->sysid);
-                            }
-                        }
+                        if (recv->ekf_pose) break;
+                        recv->hil_seen = true;
 
                         recv->state.quaternion[0] = hil.attitude_quaternion[0];
                         recv->state.quaternion[1] = hil.attitude_quaternion[1];
@@ -290,11 +266,10 @@ void mavlink_receiver_poll(mavlink_receiver_t *recv) {
                     // Standard PX4 telemetry (real vehicle and non-SIH SITL). Orientation
                     // and position arrive in separate messages; both write the same
                     // recv->state fields as the HIL path, so the renderer is unchanged.
-                    // A SIH sim can send both (see request_telemetry): its EKF estimate
-                    // differs from the HIL ground truth by centimetres and uses a different
-                    // time base, so once HIL is seen these are ignored.
+                    // A SIH sim sends these too once asked. HIL draws the vehicle until the
+                    // first GLOBAL_POSITION_INT, then these do, the pose the log records.
                     case MAVLINK_MSG_ID_ATTITUDE_QUATERNION: {
-                        if (recv->hil_seen) break;
+                        if (recv->hil_seen && !recv->ekf_pose) break;
                         mavlink_attitude_quaternion_t att;
                         mavlink_msg_attitude_quaternion_decode(&msg, &att);
                         // MAVLink q1..q4 are w,x,y,z — matching hil_state_t.quaternion order.
@@ -309,9 +284,17 @@ void mavlink_receiver_poll(mavlink_receiver_t *recv) {
                     }
 
                     case MAVLINK_MSG_ID_GLOBAL_POSITION_INT: {
-                        if (recv->hil_seen) break;
                         mavlink_global_position_int_t gpi;
                         mavlink_msg_global_position_int_decode(&msg, &gpi);
+                        if (!recv->ekf_pose) {
+                            recv->ekf_pose = true;
+                            // airspeed came only from HIL
+                            recv->state.ind_airspeed = 0;
+                            recv->state.true_airspeed = 0;
+                            if (recv->hil_seen)
+                                printf("System %u: EKF position arrived, HIL_STATE_QUATERNION dropped\n",
+                                       recv->sysid);
+                        }
                         recv->state.lat = gpi.lat;   // degE7
                         recv->state.lon = gpi.lon;   // degE7
                         recv->state.alt = gpi.alt;   // mm MSL (same as HIL alt)
@@ -343,7 +326,7 @@ void mavlink_receiver_poll(mavlink_receiver_t *recv) {
             recv->home.valid = false;
             recv->sender_known = false;
             recv->hil_seen = false;
-            recv->pose_streams_requested = false;
+            recv->ekf_pose = false;
             printf("Disconnected from system %u\n", recv->sysid);
         }
     }
