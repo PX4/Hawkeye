@@ -585,10 +585,11 @@ static Color blend_color(Color base, Color drone, float t) {
     };
 }
 
+#define RING_CAM_PITCH (-30.0f * DEG2RAD)
+
 static Vector2 project_ring_point(float x3, float y3, float z3) {
-    float cam_pitch = -30.0f * DEG2RAD;
-    float cos_p = cosf(cam_pitch);
-    float sin_p = sinf(cam_pitch);
+    float cos_p = cosf(RING_CAM_PITCH);
+    float sin_p = sinf(RING_CAM_PITCH);
     float py = y3 * cos_p - z3 * sin_p;
     return (Vector2){ x3, -py };
 }
@@ -614,36 +615,48 @@ static void draw_projected_ring(float cx, float cy, float radius,
         Vector3 w2 = Vector3RotateByQuaternion(local2, q);
         Vector2 p1 = project_ring_point(w1.x * radius, w1.y * radius, w1.z * radius);
         Vector2 p2 = project_ring_point(w2.x * radius, w2.y * radius, w2.z * radius);
+        // the half of the ring away from the viewer draws fainter
+        float depth = (w1.y + w2.y) * sinf(RING_CAM_PITCH) + (w1.z + w2.z) * cosf(RING_CAM_PITCH);
+        Color c = color;
+        if (depth > 0) c.a = (unsigned char)(c.a * 0.4f);
         DrawLineEx(
             (Vector2){cx + p1.x * scale, cy + p1.y * scale},
             (Vector2){cx + p2.x * scale, cy + p2.y * scale},
-            thick, color);
+            thick, c);
     }
 }
 
 static void tac_draw_gimbal_rings(const hud_t *h, const vehicle_t *vehicles,
                                    int vehicle_count, int sw, int sh,
-                                   const theme_t *theme) {
+                                   const theme_t *theme, int trail_mode) {
     if (h->pinned_count == 0) return;
 
     float ring_y = wy(968, sh);
 
     float transport_w = sw * 0.5f;
     float cell_w = transport_w / 15.0f;
-    float r = cell_w * 0.38f;
-    float spacing = cell_w;
+    float r = cell_w * 0.38f * 1.15f;   // fifteen clear the radar panel
+    float spacing = cell_w * 1.15f;
     float total_w = (h->pinned_count - 1) * spacing;
     float start_x = sw / 2.0f - total_w / 2.0f;
 
-    float fs_id = r * 0.6f;
-    float tint = 0.5f;
+    float fs_id = cell_w * 0.38f * 1.33f * 0.6f;
+    float tint = 0.375f;
 
     Color base_roll  = (Color){255, 100, 100, 180};
     Color base_pitch = (Color){ 52, 211, 153, 180};
     Color base_yaw   = (Color){  0, 180, 204, 160};
 
+    // left to right by drone number
+    int order[HUD_MAX_PINNED];
     for (int p = 0; p < h->pinned_count; p++) {
-        int pidx = h->pinned[p];
+        int k = p;
+        for (; k > 0 && order[k - 1] > h->pinned[p]; k--) order[k] = order[k - 1];
+        order[k] = h->pinned[p];
+    }
+
+    for (int p = 0; p < h->pinned_count; p++) {
+        int pidx = order[p];
         if (pidx < 0 || pidx >= vehicle_count) continue;
 
         Color dc = vehicles[pidx].color;
@@ -669,34 +682,45 @@ static void tac_draw_gimbal_rings(const hud_t *h, const vehicle_t *vehicles,
         Color yc = blend_color(base_yaw, dc, tint);
         draw_projected_ring(cx, cy, 1.15f, q_yaw,
                             (Vector3){1, 0, 0}, (Vector3){0, 0, -1},
-                            r, 1.0f, yc);
-
-        {
-            Vector3 north_local = {cosf(0) * 1.15f, 0, -sinf(0) * 1.15f};
-            Vector3 nw = Vector3RotateByQuaternion(north_local, q_yaw);
-            Vector2 np = project_ring_point(nw.x * r, nw.y * r, nw.z * r);
-            DrawCircle((int)(cx + np.x), (int)(cy + np.y),
-                       ws(2.5f, sw, sh), (Color){255, 68, 68, 220});
-        }
+                            r, 1.6f, yc);
 
         Color pc = blend_color(base_pitch, dc, tint);
         draw_projected_ring(cx, cy, 1.0f, q_yaw_pitch,
                             (Vector3){0, 0, -1}, (Vector3){0, 1, 0},
-                            r, 1.2f, pc);
+                            r, 2.0f, pc);
 
         Color rc = blend_color(base_roll, dc, tint);
         draw_projected_ring(cx, cy, 0.85f, rot,
                             (Vector3){1, 0, 0}, (Vector3){0, 1, 0},
-                            r, 1.2f, rc);
+                            r, 2.0f, rc);
+
+        // nose wedge on the pitch ring
+        {
+            Vector3 f = Vector3RotateByQuaternion((Vector3){0, 0, -1}, rot);
+            Vector3 s = Vector3RotateByQuaternion((Vector3){1, 0, 0}, rot);
+            Vector2 tip = project_ring_point(f.x * 1.35f * r, f.y * 1.35f * r, f.z * 1.35f * r);
+            Vector2 b0 = project_ring_point((f.x + s.x * 0.2f) * r, (f.y + s.y * 0.2f) * r, (f.z + s.z * 0.2f) * r);
+            Vector2 b1 = project_ring_point((f.x - s.x * 0.2f) * r, (f.y - s.y * 0.2f) * r, (f.z - s.z * 0.2f) * r);
+            Vector2 a = {cx + tip.x, cy + tip.y}, b = {cx + b0.x, cy + b0.y}, c = {cx + b1.x, cy + b1.y};
+            Color nose = {255, 255, 255, 230};
+            DrawTriangle(a, b, c, nose);
+            DrawTriangle(a, c, b, nose);
+        }
 
         DrawCircle((int)cx, (int)cy, ws(2, sw, sh), (Color){dc.r, dc.g, dc.b, 130});
 
+        // the ID takes this drone's color in the current trail mode
+        const vehicle_t *v = &vehicles[pidx];
+        float spd = sqrtf(v->ground_speed * v->ground_speed + v->vertical_speed * v->vertical_speed);
+        Color idc = vehicle_marker_color(v->roll_deg, v->forward_speed, v->lateral_speed, v->vertical_speed,
+                                         v->yaw_rate_deg, spd, v->trail_speed_max, theme,
+                                         (trail_mode == 1 || trail_mode == 2) ? trail_mode : 3, dc);
         char id_buf[8];
         snprintf(id_buf, sizeof(id_buf), "D%d", pidx + 1);
         Vector2 tw = MeasureTextEx(h->font_value, id_buf, fs_id, 0.5f);
         DrawTextEx(h->font_value, id_buf,
                    (Vector2){cx - tw.x / 2, cy + r * 1.2f + wy(4, sh)},
-                   fs_id, 0.5f, dc);
+                   fs_id, 0.5f, idc);
     }
 }
 
@@ -776,7 +800,7 @@ void tactical_hud_draw(const hud_t *h, const vehicle_t *vehicles,
     if (!h->radar_hidden)
         tac_draw_radar(h, vehicles, vehicle_count, selected,
                        screen_w, screen_h, theme, ortho, trail_mode, corr_mode);
-    tac_draw_gimbal_rings(h, vehicles, vehicle_count, screen_w, screen_h, theme);
+    tac_draw_gimbal_rings(h, vehicles, vehicle_count, screen_w, screen_h, theme, trail_mode);
 
     // Ortho insets (O toggle): side view top-left, front view top-right
     // Replaces the normal sidebar ortho panels in tactical mode
