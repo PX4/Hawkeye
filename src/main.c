@@ -859,6 +859,7 @@ int main(int argc, char *argv[]) {
         if (IsKeyPressed(KEY_T) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))
             && is_replay && num_replay_files > 1) {
             corr_mode = (corr_mode + 1) % 3;
+            if (corr_mode == 2) vehicle_curtain_start(vehicles[selected].current_time);
             const char *names[] = { "Correlation Off", "Correlation Line", "Correlation Curtain" };
             hud_toast(&hud, names[corr_mode], 2.0f);
         }
@@ -1237,6 +1238,7 @@ int main(int argc, char *argv[]) {
             // Fullscreen ortho: suppress 3D trails, conditionally suppress 3D correlation line
             bool fs_ortho = (scene.ortho_mode != ORTHO_NONE);
             int tm_3d = fs_ortho ? 0 : trail_mode;
+            vehicle_set_curtain_mode(trail_mode, corr_mode == 2 && hud.pinned_count > 0);
 
             BeginMode3D(scene.camera);
                 scene_draw(&scene);
