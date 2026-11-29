@@ -7,7 +7,7 @@
 void hud_draw_compass(float cx, float cy, float radius,
                       float heading_deg, const theme_t *theme, Font font_value);
 
-void hud_draw_attitude(float cx, float cy, float radius,
-                       float roll_deg, float pitch_deg, const theme_t *theme);
+void hud_draw_attitude(float cx, float cy, float radius, float roll_deg, float pitch_deg,
+                       float fwd, float lat, float vert, const theme_t *theme, Font font);
 
 #endif

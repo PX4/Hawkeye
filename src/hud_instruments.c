@@ -4,151 +4,115 @@
 #include <math.h>
 #include <stdio.h>
 
-void hud_draw_compass(float cx, float cy, float radius, float heading_deg, const theme_t *theme, Font font_value) {
-    Color bg = theme->hud_bg;
-    Color border = theme->hud_border;
-    Color tick_major = theme->hud_highlight;
-    Color tick_minor = theme->hud_accent_dim;
-    Color text_color = theme->hud_highlight;
-    Color north_color = theme->hud_warn;
-    Color pointer_color = theme->hud_warn;
-
-    DrawCircle((int)cx, (int)cy, radius, bg);
-    DrawCircleLines((int)cx, (int)cy, radius, border);
-
-    for (int deg = 0; deg < 360; deg += 10) {
-        float angle = (deg - heading_deg) * DEG2RAD - PI / 2.0f;
-        float inner = (deg % 30 == 0) ? radius * 0.7f : radius * 0.82f;
-        float outer = radius * 0.92f;
-        float x1 = cx + cosf(angle) * inner;
-        float y1 = cy + sinf(angle) * inner;
-        float x2 = cx + cosf(angle) * outer;
-        float y2 = cy + sinf(angle) * outer;
-        Color tc = (deg % 90 == 0) ? tick_major : tick_minor;
-        DrawLineEx((Vector2){x1, y1}, (Vector2){x2, y2}, (deg % 90 == 0) ? 2.0f : 1.0f, tc);
-    }
-
-    const char *labels[] = {"N", "E", "S", "W"};
-    int label_degs[] = {0, 90, 180, 270};
-    for (int i = 0; i < 4; i++) {
-        float angle = (label_degs[i] - heading_deg) * DEG2RAD - PI / 2.0f;
-        float lr = radius * 0.52f;
-        float lx = cx + cosf(angle) * lr;
-        float ly = cy + sinf(angle) * lr;
-        Vector2 tw = MeasureTextEx(font_value, labels[i], 14, 0.5f);
-        Color lc = (i == 0) ? north_color : text_color;
-        DrawTextEx(font_value, labels[i], (Vector2){lx - tw.x / 2, ly - 7}, 14, 0.5f, lc);
-    }
-
-    DrawTriangle((Vector2){cx, cy - radius - 4},
-                 (Vector2){cx + 5, cy - radius + 6},
-                 (Vector2){cx - 5, cy - radius + 6}, pointer_color);
-
-    char hdg_buf[8];
-    snprintf(hdg_buf, sizeof(hdg_buf), "%03d", ((int)heading_deg % 360 + 360) % 360);
-    Vector2 tw = MeasureTextEx(font_value, hdg_buf, 14, 0.5f);
-    DrawTextEx(font_value, hdg_buf, (Vector2){cx - tw.x / 2, cy + radius * 0.6f}, 14, 0.5f, text_color);
+// point at r from the center, deg clockwise from up
+static Vector2 polar(float cx, float cy, float r, float deg) {
+    return (Vector2){ cx + r * sinf(deg * DEG2RAD), cy - r * cosf(deg * DEG2RAD) };
 }
 
-void hud_draw_attitude(float cx, float cy, float radius, float roll_deg, float pitch_deg, const theme_t *theme) {
-    Color bg = theme->hud_bg;
-    Color border = theme->hud_border;
-    Color horizon_color = theme->adi_horizon;
-    Color pitch_bar_color = theme->hud_accent_dim;
-    Color wing_color = theme->adi_wing;
-    Color roll_tri_color = theme->hud_accent;
-    Color sky_color = theme->adi_sky;
-    Color gnd_color = theme->adi_ground;
+// raylib culls clockwise triangles
+static void tri(Vector2 a, Vector2 b, Vector2 c, Color col) {
+    if ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0) { Vector2 t = b; b = c; c = t; }
+    DrawTriangle(a, b, c, col);
+}
 
-    DrawCircle((int)cx, (int)cy, radius, bg);
+void hud_draw_compass(float cx, float cy, float radius, float heading_deg, const theme_t *theme, Font font) {
+    Color dim = theme->hud_accent_dim, hi = theme->hud_value;
+    float u = radius / 48.0f;
 
-    float pitch_clamped = pitch_deg;
-    if (pitch_clamped > 40.0f) pitch_clamped = 40.0f;
-    if (pitch_clamped < -40.0f) pitch_clamped = -40.0f;
+    DrawCircleV((Vector2){cx, cy}, radius, theme->hud_bg);
+    DrawCircleLines((int)cx, (int)cy, radius, theme->hud_border);
 
-    float pitch_px = pitch_clamped * (radius * 0.6f / 40.0f);
+    // rotating card, the heading is under the caret
+    for (int d = 0; d < 360; d += 10) {
+        bool major = d % 90 == 0;
+        DrawLineEx(polar(cx, cy, radius * (d % 30 ? 0.87f : 0.80f), d - heading_deg),
+                   polar(cx, cy, radius * 0.95f, d - heading_deg), major ? 2 : 1, major ? hi : dim);
+    }
+    for (int d = 0; d < 360; d += 30) {
+        bool major = d % 90 == 0;
+        char b[4];
+        if (major) snprintf(b, sizeof(b), "%c", "NESW"[d / 90]); else snprintf(b, sizeof(b), "%02d", d / 10);
+        float fs = major ? fmaxf(13 * u, 10) : fmaxf(9 * u, 8);
+        Vector2 m = MeasureTextEx(font, b, fs, 0.5f), p = polar(cx, cy, radius * 0.60f, d - heading_deg);
+        DrawTextEx(font, b, (Vector2){p.x - m.x / 2, p.y - m.y / 2}, fs, 0.5f,
+                   d == 0 ? theme->hud_warn : major ? hi : theme->hud_value);
+    }
+    tri((Vector2){cx, cy - radius + 4 * u}, (Vector2){cx - 5 * u, cy - radius - 5 * u},
+        (Vector2){cx + 5 * u, cy - radius - 5 * u}, theme->hud_warn);
 
-    float roll_rad = -roll_deg * DEG2RAD;
-    float cos_r = cosf(roll_rad);
-    float sin_r = sinf(roll_rad);
+    // vehicle mark, nose up
+    Vector2 nose = {cx, cy - 8 * u}, l = {cx - 6 * u, cy + 7 * u}, r = {cx + 6 * u, cy + 7 * u}, tail = {cx, cy + 3 * u};
+    DrawLineEx(nose, l, 1.5f, theme->hud_accent);
+    DrawLineEx(nose, r, 1.5f, theme->hud_accent);
+    DrawLineEx(l, tail, 1.5f, theme->hud_accent);
+    DrawLineEx(r, tail, 1.5f, theme->hud_accent);
+}
 
-    float r = radius - 1;
-    DrawCircle((int)cx, (int)cy, r, sky_color);
+void hud_draw_attitude(float cx, float cy, float radius, float roll_deg, float pitch_deg,
+                       float fwd, float lat, float vert, const theme_t *theme, Font font) {
+    Color accent = theme->hud_accent, hi = theme->hud_value;
+    float u = radius / 48.0f, zr = 40 * u, k = 1.5f * u, fs = fmaxf(9 * u, 8);
 
-    float pp = pitch_px;
-    if (pp > r) pp = r;
-    if (pp < -r) pp = -r;
-    float half_chord = sqrtf(r * r - pp * pp);
-
-    float ix1 = cx + (-half_chord) * cos_r - pp * (-sin_r);
-    float iy1 = cy + (-half_chord) * sin_r + pp * cos_r;
-    float ix2 = cx + ( half_chord) * cos_r - pp * (-sin_r);
-    float iy2 = cy + ( half_chord) * sin_r + pp * cos_r;
-
-    float a1 = atan2f(iy1 - cy, ix1 - cx);
-    float a2 = atan2f(iy2 - cy, ix2 - cx);
-
-    float gnd_center = atan2f(cos_r, -sin_r);
-
-    float da1 = a1 - gnd_center;
-    float da2 = a2 - gnd_center;
-    while (da1 > PI) da1 -= 2*PI;
-    while (da1 < -PI) da1 += 2*PI;
-    while (da2 > PI) da2 -= 2*PI;
-    while (da2 < -PI) da2 += 2*PI;
-
-    float a_start, a_end;
-    if (da1 < da2) { a_start = a1; a_end = a2; }
-    else           { a_start = a2; a_end = a1; }
-
-    {
-        int arc_segs = 32;
-        float sweep = a_end - a_start;
-        if (sweep < 0) sweep += 2*PI;
-
-        float fan_cx = (ix1 + ix2) * 0.5f;
-        float fan_cy = (iy1 + iy2) * 0.5f;
-
-        Vector2 prev = { cx + cosf(a_start) * r, cy + sinf(a_start) * r };
-        for (int i = 1; i <= arc_segs; i++) {
-            float a = a_start + sweep * (float)i / arc_segs;
-            Vector2 cur = { cx + cosf(a) * r, cy + sinf(a) * r };
-            DrawTriangle(prev, (Vector2){fan_cx, fan_cy}, cur, gnd_color);
-            prev = cur;
+    // pitch ladder, turns with the horizon and fades toward the edge of its zone
+    float th = -roll_deg * DEG2RAD, cs = cosf(th), sn = sinf(th), pk = pitch_deg * k;
+#define LP(lx, ly) ((Vector2){ cx + (lx) * cs - (ly) * sn, cy + (lx) * sn + (ly) * cs })
+#define EDGE(lx, ly) fminf(fmaxf((zr - sqrtf((lx) * (lx) + (ly) * (ly))) / (0.3f * zr), 0), 1)
+    BeginScissorMode((int)(cx - zr), (int)(cy - zr), (int)(2 * zr), (int)(2 * zr));
+    if (fabsf(pk) < zr) {
+        float hc = sqrtf(zr * zr - pk * pk);
+        DrawLineEx(LP(-hc, pk), LP(hc, pk), 2, accent);
+    }
+    for (int m = -90; m <= 90; m += 10) {
+        if (!m) continue;
+        float ly = pk - m * k, x0 = 7 * u, x1 = 18 * u, cap = (m > 0 ? 3 : -3) * u;
+        float a = EDGE(x1, ly);
+        if (a <= 0) continue;
+        Color bar = Fade(accent, a), txt = Fade(hi, EDGE(25 * u, ly));
+        for (int side = -1; side <= 1; side += 2) {
+            DrawLineEx(LP(side * x1, ly + cap), LP(side * x1, ly), 1.5f, bar);
+            // solid above the horizon, dashed below
+            if (m > 0) DrawLineEx(LP(side * x0, ly), LP(side * x1, ly), 1.5f, bar);
+            else for (float x = x0; x < x1; x += 5 * u)
+                DrawLineEx(LP(side * x, ly), LP(side * fminf(x + 3 * u, x1), ly), 1.5f, bar);
         }
+        char b[4];
+        snprintf(b, sizeof(b), "%d", m < 0 ? -m : m);
+        Vector2 ms = MeasureTextEx(font, b, fs, 0.5f);
+        DrawTextPro(font, b, LP(20 * u, ly), (Vector2){0, ms.y / 2}, th * RAD2DEG, fs, 0.5f, txt);
+        DrawTextPro(font, b, LP(-20 * u, ly), (Vector2){ms.x, ms.y / 2}, th * RAD2DEG, fs, 0.5f, txt);
+    }
+    EndScissorMode();
+#undef LP
+#undef EDGE
+
+    // fixed nose reference
+    float wt = fmaxf(3 * u, 2);
+    DrawLineEx((Vector2){cx - 18 * u, cy}, (Vector2){cx - 6 * u, cy}, wt, theme->adi_wing);
+    DrawLineEx((Vector2){cx + 6 * u, cy}, (Vector2){cx + 18 * u, cy}, wt, theme->adi_wing);
+    DrawCircleV((Vector2){cx, cy}, fmaxf(2.5f * u, 2), theme->adi_wing);
+
+    // flight path marker, the direction of travel seen from the nose
+    if (sqrtf(fwd * fwd + lat * lat + vert * vert) >= 1.0f) {
+        float pr = pitch_deg * DEG2RAD, rr = roll_deg * DEG2RAD, down = -vert;
+        float bx = fwd * cosf(pr) - down * sinf(pr), z1 = fwd * sinf(pr) + down * cosf(pr);
+        float by = lat * cosf(rr) + z1 * sinf(rr), bz = -lat * sinf(rr) + z1 * cosf(rr);
+        float fx = atan2f(by, bx) * RAD2DEG * k, fy = -atan2f(-bz, sqrtf(bx * bx + by * by)) * RAD2DEG * k;
+        float d = sqrtf(fx * fx + fy * fy), lim = 32 * u;
+        bool out = d > lim;
+        if (out) { fx *= lim / d; fy *= lim / d; }
+        Vector2 c = { cx + fx, cy + fy };
+        float r = fmaxf(4 * u, 3.5f);
+        // broken outline when parked at the edge of the zone
+        for (int s = 0; s < 6; s++) DrawRing(c, r - 0.75f, r + 0.75f, s * 60, s * 60 + (out ? 35 : 60), 6, hi);
+        DrawLineEx((Vector2){c.x - r - 6 * u, c.y}, (Vector2){c.x - r, c.y}, 1.5f, hi);
+        DrawLineEx((Vector2){c.x + r, c.y}, (Vector2){c.x + r + 6 * u, c.y}, 1.5f, hi);
+        DrawLineEx((Vector2){c.x, c.y - r}, (Vector2){c.x, c.y - r - 4 * u}, 1.5f, hi);
     }
 
-    DrawLineEx((Vector2){ix1, iy1}, (Vector2){ix2, iy2}, 2.0f, horizon_color);
-
-    int pitch_marks[] = {-20, -10, 10, 20};
-    for (int p = 0; p < 4; p++) {
-        float py = pitch_marks[p] * (radius * 0.6f / 40.0f);
-        float bar_w = (pitch_marks[p] == 20 || pitch_marks[p] == -20) ? radius * 0.3f : radius * 0.2f;
-        float bx1 = cx + (-bar_w) * cos_r - (pitch_px - py) * sin_r;
-        float by1 = cy + (-bar_w) * sin_r + (pitch_px - py) * cos_r;
-        float bx2 = cx + ( bar_w) * cos_r - (pitch_px - py) * sin_r;
-        float by2 = cy + ( bar_w) * sin_r + (pitch_px - py) * cos_r;
-        float dist_from_center = sqrtf(
-            powf((bx1+bx2)/2 - cx, 2) + powf((by1+by2)/2 - cy, 2));
-        if (dist_from_center < radius * 0.85f) {
-            DrawLineEx((Vector2){bx1, by1}, (Vector2){bx2, by2}, 1.0f, pitch_bar_color);
-        }
-    }
-
-    float wing_w = radius * 0.25f;
-    float wing_gap = radius * 0.08f;
-    DrawLineEx((Vector2){cx - wing_gap - wing_w, cy},
-               (Vector2){cx - wing_gap, cy}, 3.0f, wing_color);
-    DrawLineEx((Vector2){cx + wing_gap, cy},
-               (Vector2){cx + wing_gap + wing_w, cy}, 3.0f, wing_color);
-    DrawCircle((int)cx, (int)cy, 3, wing_color);
-
-    float tri_r = radius - 3;
-    DrawTriangle(
-        (Vector2){cx, cy - tri_r},
-        (Vector2){cx + 4, cy - tri_r + 7},
-        (Vector2){cx - 4, cy - tri_r + 7},
-        roll_tri_color);
-
-    DrawCircleLines((int)cx, (int)cy, radius, border);
+    // bank scale on the lower rim
+    static const int marks[] = {-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60};
+    for (int i = 0; i < 11; i++)
+        DrawLineEx(polar(cx, cy, (marks[i] % 30 ? 44 : 42) * u, 180 + marks[i]), polar(cx, cy, 47 * u, 180 + marks[i]),
+                   marks[i] ? 1.5f : 2, hi);
+    tri(polar(cx, cy, 41 * u, 180 - roll_deg), polar(cx, cy, 34 * u, 173 - roll_deg), polar(cx, cy, 34 * u, 187 - roll_deg), accent);
 }
