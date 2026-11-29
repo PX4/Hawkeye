@@ -614,6 +614,17 @@ void ortho_panel_draw_single(const ortho_panel_t *op, int view_index,
         }
     }
 
+    // Tactical insets mark each drone with a dot, like the radar
+    if (grid_alpha < 1.0f) {
+        for (int vi = 0; vi < vehicle_count; vi++) {
+            if (!vehicles[vi].active && vehicle_count > 1) continue;
+            Vector3 p = vehicles[vi].position;
+            p.y += vehicles[vi].model_scale * 0.15f;
+            Vector2 sp = world_to_panel(p, center, op->ortho_span, x, y, (float)ps, i);
+            DrawCircle((int)sp.x, (int)sp.y, ps * (vi == selected ? 0.017f : 0.014f), vehicles[vi].color);
+        }
+    }
+
     EndScissorMode();
 
     DrawRectangleLines((int)x, (int)y, ps, ps, border_col);
