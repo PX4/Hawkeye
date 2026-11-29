@@ -41,6 +41,7 @@ void hud_draw_help(Font font_value, Font font_label,
     shortcut_entry_t col2[] = {
         {NULL,          "HUD"},
         {"H",           "Toggle HUD"},
+        {"Shift+H",     "Attitude overlay (tactical)"},
         {"T",           "Cycle trail mode"},
         {"Sh+T",        "Cycle correlation overlay"},
         {"G",           "Ground track projection"},

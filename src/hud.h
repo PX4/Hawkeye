@@ -43,6 +43,8 @@ typedef struct {
     bool is_replay;     // true when data source is ULog replay (affects layout)
     bool show_transport; // false hides the transport sub-bar (Android drives transport from a Compose overlay)
     bool show_yaw;      // Y key: swap HDG for YAW display
+    bool show_attitude; // Shift+H: center attitude overlay and compass tape in the tactical HUD
+    bool in_ortho;      // a fullscreen ortho view is up
     Font font_value;    // JetBrains Mono for telemetry numbers
     Font font_label;    // Inter for labels and status text
 

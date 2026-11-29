@@ -1,5 +1,6 @@
 #include "tactical_hud.h"
 #include "hud_transport.h"
+#include "hud_instruments.h"
 #include "theme.h"
 #include "ulog_replay.h"
 #include "raylib.h"
@@ -785,9 +786,18 @@ void tactical_hud_draw(const hud_t *h, const vehicle_t *vehicles,
     const data_source_t *src = &sources[selected];
     (void)ghost_mode;
 
-    tac_draw_reticle(screen_w, screen_h, theme);
     tac_draw_timer_status(h, src, screen_w, screen_h, theme);
-    tac_draw_heading(h, &vehicles[selected], screen_w, screen_h, theme);
+    if (h->show_attitude && !h->in_ortho) {
+        // sits between the speed and altitude tags, under the ticker and warnings, above the gimbals
+        const vehicle_t *v = &vehicles[selected];
+        hud_draw_attitude(screen_w / 2.0f, screen_h / 2.0f, ws(300, screen_w, screen_h), v->roll_deg, v->pitch_deg,
+                          v->forward_speed, v->lateral_speed, v->vertical_speed, true, theme, h->font_value);
+        hud_draw_heading_tape(screen_w / 2.0f, wy(112, screen_h), screen_w * 0.18f, v->heading_deg,
+                              wy(27, screen_h), theme, h->font_value);
+    } else {
+        tac_draw_reticle(screen_w, screen_h, theme);
+        tac_draw_heading(h, &vehicles[selected], screen_w, screen_h, theme);
+    }
     {
         const hud_marker_data_t *sel_user = markers_all ? &markers_all[selected] : NULL;
         const hud_marker_data_t *sel_sys = sys_markers_all ? &sys_markers_all[selected] : NULL;

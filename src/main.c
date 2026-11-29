@@ -856,7 +856,11 @@ int main(int argc, char *argv[]) {
         }
 
         // Cycle HUD mode: Console → Tactical → Off
-        if (IsKeyPressed(KEY_H)) {
+        if (IsKeyPressed(KEY_H) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) {
+            // Shift+H: attitude overlay in the tactical HUD
+            hud.show_attitude = !hud.show_attitude;
+            hud_toast(&hud, hud.show_attitude ? "Attitude overlay on" : "Attitude overlay off", 2.0f);
+        } else if (IsKeyPressed(KEY_H)) {
             hud.mode = (hud.mode + 1) % HUD_MODE_COUNT;
             const char *mode_names[] = { "Console HUD", "Tactical HUD", "HUD Off" };
             hud_toast(&hud, mode_names[hud.mode], 2.0f);
@@ -1522,6 +1526,7 @@ int main(int argc, char *argv[]) {
                              all_user_md, all_sys_md, vehicle_count,
                              ghost_mode, has_tier3, has_awaiting_gps);
                 } else if (hud.mode == HUD_TACTICAL) {
+                    hud.in_ortho = scene.ortho_mode != ORTHO_NONE;
                     tactical_hud_draw(&hud, vehicles, sources, vehicle_count,
                                       selected, GetScreenWidth(), GetScreenHeight(),
                                       scene.theme, ghost_mode,

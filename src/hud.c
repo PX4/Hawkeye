@@ -485,7 +485,7 @@ void hud_draw(const hud_t *h, const vehicle_t *vehicles,
     float adi_cx = comp_cx + inst_radius * 2 + inst_pad + 8 * s;
     hud_draw_compass(comp_cx, inst_y, inst_radius, v->heading_deg, theme, h->font_value);
     hud_draw_attitude(adi_cx, inst_y, inst_radius, v->roll_deg, v->pitch_deg, v->forward_speed, v->lateral_speed,
-                      v->vertical_speed, theme, h->font_value);
+                      v->vertical_speed, false, theme, h->font_value);
 
     // Separator drawing helper
     Color sep_color = (Color){accent.r, accent.g, accent.b, 50};
