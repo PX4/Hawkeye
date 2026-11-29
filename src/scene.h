@@ -62,6 +62,8 @@ typedef struct {
     float ortho_span;        // ortho view span in world units
     bool free_track;         // free cam tracks vehicle until WASDQE detaches
     Vector3 ortho_pan;       // pan offset in world units (right-click drag)
+    Camera3D persp_camera;   // perspective camera held while an ortho view is up
+    bool in_ortho;
     const theme_t *theme;    // active color theme (set from view_mode)
 } scene_t;
 

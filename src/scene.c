@@ -242,6 +242,7 @@ void scene_init(scene_t *s) {
     s->theme_1988_active = false;
     s->theme = s->theme_reg.themes[0];
     s->ortho_mode = ORTHO_NONE;
+    s->in_ortho = false;
     s->ortho_span = 60.0f;
     s->ortho_pan = (Vector3){0};
     s->chase_distance = 3.0f;
@@ -415,9 +416,12 @@ static void update_ortho_camera(scene_t *s, Vector3 pos) {
 
 void scene_update_camera(scene_t *s, Vector3 vehicle_pos, Quaternion vehicle_rot) {
     if (s->ortho_mode != ORTHO_NONE) {
+        if (!s->in_ortho) { s->persp_camera = s->camera; s->in_ortho = true; }
         update_ortho_camera(s, vehicle_pos);
         return;
     }
+    // the ortho view reuses fovy as its span and sets its own up vector
+    if (s->in_ortho) { s->camera = s->persp_camera; s->in_ortho = false; }
 
     s->camera.projection = CAMERA_PERSPECTIVE;
     switch (s->cam_mode) {
