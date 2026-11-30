@@ -108,4 +108,19 @@ static inline void compute_screen_direction(ui_vec3_t drone_pos,
     *out_dy = dy;
 }
 
+/* O key. Console toggles the ortho panel.
+ * Tactical steps through radar, radar with the ortho insets, and nothing. */
+static inline void cycle_ortho_views(bool tactical, bool *visible, bool *radar_hidden)
+{
+    if (!tactical) { *visible = !*visible; return; }
+    if (*radar_hidden) {
+        *radar_hidden = false;
+    } else if (*visible) {
+        *visible = false;
+        *radar_hidden = true;
+    } else {
+        *visible = true;
+    }
+}
+
 #endif /* UI_LOGIC_H */

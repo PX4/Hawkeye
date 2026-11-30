@@ -776,7 +776,7 @@ static void frame(void *arg) {
 
         // O ortho panel (main.c:864)
         if (IsKeyPressed(KEY_O))
-            g.ortho.visible = !g.ortho.visible;
+            cycle_ortho_views(g.hud.mode == HUD_TACTICAL, &g.ortho.visible, &g.hud.radar_hidden);
 
         // M / Shift+M model cycle (main.c:870)
         if (IsKeyPressed(KEY_M)) {

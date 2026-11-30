@@ -38,6 +38,7 @@ typedef struct {
     float sim_time_s;
     int pinned[HUD_MAX_PINNED];   // indices of pinned vehicles (-1 = empty)
     int pinned_count;
+    bool radar_hidden;            // tactical, O cycles radar / radar and insets / nothing
     bool show_help;
     bool is_replay;     // true when data source is ULog replay (affects layout)
     bool show_transport; // false hides the transport sub-bar (Android drives transport from a Compose overlay)
