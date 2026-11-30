@@ -7,10 +7,16 @@ Hawkeye consumes telemetry from two sources: live MAVLink streams (from PX4 SITL
 | Message                | Purpose                                                |
 | ---------------------- | ------------------------------------------------------ |
 | `HEARTBEAT`            | Vehicle type, arming state, autopilot mode             |
-| `HIL_STATE_QUATERNION` | Position, attitude, velocity, airspeed                 |
+| `HIL_STATE_QUATERNION` | Position, attitude, velocity, airspeed (PX4 SIH, until the EKF position arrives) |
+| `ATTITUDE_QUATERNION`  | Attitude from the EKF                                  |
+| `GLOBAL_POSITION_INT`  | Position and velocity from the EKF                     |
 | `STATUSTEXT`           | Warning and log messages (severity 0–7)                |
 | `HOME_POSITION`        | Authoritative home location                            |
-| `GLOBAL_POSITION_INT`  | GPS latitude, longitude, altitude (fallback reference) |
+
+The vehicle pose comes from one source at a time.
+On connect Hawkeye requests `ATTITUDE_QUATERNION` and `GLOBAL_POSITION_INT` at 50 Hz. These carry the EKF pose, the same estimate the log and the replay show.
+A PX4 SIH sim also streams `HIL_STATE_QUATERNION`, the simulator's ground truth. Hawkeye draws from it only until the first `GLOBAL_POSITION_INT` arrives, then ignores it and draws the EKF pose.
+A disconnect starts this over, so a new connection begins on `HIL_STATE_QUATERNION` again.
 
 ## ULog topics (replay mode)
 

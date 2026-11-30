@@ -48,6 +48,9 @@ typedef struct {
     uint8_t sender_addr[16];     // sockaddr_in stored as opaque bytes
     bool logged_rx_error;        // socket errors are logged once, not once per frame
     bool logged_tx_error;
+    // One pose source at a time. A SIH sim sends both, and mixing them makes the vehicle jitter.
+    bool hil_seen;               // HIL_STATE_QUATERNION is drawing the vehicle
+    bool ekf_pose;               // GLOBAL_POSITION_INT has arrived, HIL is ignored from here on
 } mavlink_receiver_t;
 
 // Initialize UDP socket on given port with MAVLink parse channel. Returns 0 on success.
