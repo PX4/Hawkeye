@@ -1080,6 +1080,7 @@ static void frame(void *arg) {
     // Ortho panel render (main.c:1186)
     if (g.ortho.visible || g.hud.mode == HUD_TACTICAL) {
         ortho_panel_update(&g.ortho, g.vehicles[g.selected].position);
+        g.ortho.tactical = g.hud.mode == HUD_TACTICAL;
         ortho_panel_render(&g.ortho, g.vehicles, g.vehicle_count,
                            g.selected, g.scene.theme,
                            g.corr_mode, g.hud.pinned, g.hud.pinned_count);

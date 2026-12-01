@@ -185,6 +185,11 @@ void vehicle_draw_correlation_curtain(
     const vehicle_t *va, const vehicle_t *vb,
     const theme_t *theme, Vector3 cam_pos);
 
+// The same curtain flattened top-down onto the screen, for the tactical radar.
+void vehicle_draw_correlation_curtain_2d(
+    const vehicle_t *va, const vehicle_t *vb, const theme_t *theme,
+    Vector2 center, Vector3 origin, float scale);
+
 // Curtain edges follow trail_mode. curtain_on holds speed ribbons at a fixed width.
 void vehicle_set_curtain_mode(int trail_mode, bool curtain_on);
 

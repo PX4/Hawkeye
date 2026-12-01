@@ -14,6 +14,7 @@ typedef struct {
     Camera3D cameras[ORTHO_VIEW_COUNT];
     float ortho_span;   // world units visible in each view
     bool visible;
+    bool tactical;      // views render on the HUD background for the tactical insets
 } ortho_panel_t;
 
 void ortho_panel_init(ortho_panel_t *op);

@@ -525,34 +525,8 @@ static void tac_draw_radar(const hud_t *h, const vehicle_t *vehicles,
                     const vehicle_t *va = &vehicles[selected];
                     const vehicle_t *vb = &vehicles[pidx];
 
-                    if (corr_mode == 2) {
-                        int n = va->trail_count < vb->trail_count ? va->trail_count : vb->trail_count;
-                        if (n >= 2) {
-                            int sa = (va->trail_count < va->trail_capacity) ? 0 : va->trail_head;
-                            int sb = (vb->trail_count < vb->trail_capacity) ? 0 : vb->trail_head;
-                            for (int i = 1; i < n; i++) {
-                                int ia0 = (sa + (int)((float)(i-1)/n * va->trail_count)) % va->trail_capacity;
-                                int ia1 = (sa + (int)((float)i/n * va->trail_count)) % va->trail_capacity;
-                                int ib0 = (sb + (int)((float)(i-1)/n * vb->trail_count)) % vb->trail_capacity;
-                                int ib1 = (sb + (int)((float)i/n * vb->trail_count)) % vb->trail_capacity;
-                                float t = (float)i / (float)n;
-                                unsigned char al = (unsigned char)(t * 120);
-                                Color mc = {vb->color.r, vb->color.g, vb->color.b, al};
-                                Vector2 a0 = {ccx + (va->trail[ia0].x - self_pos.x) * dot_scale,
-                                              ccy + (va->trail[ia0].z - self_pos.z) * dot_scale};
-                                Vector2 a1 = {ccx + (va->trail[ia1].x - self_pos.x) * dot_scale,
-                                              ccy + (va->trail[ia1].z - self_pos.z) * dot_scale};
-                                Vector2 b0 = {ccx + (vb->trail[ib0].x - self_pos.x) * dot_scale,
-                                              ccy + (vb->trail[ib0].z - self_pos.z) * dot_scale};
-                                Vector2 b1 = {ccx + (vb->trail[ib1].x - self_pos.x) * dot_scale,
-                                              ccy + (vb->trail[ib1].z - self_pos.z) * dot_scale};
-                                DrawTriangle(a0, b0, a1, mc);
-                                DrawTriangle(a0, a1, b0, mc);
-                                DrawTriangle(b0, b1, a1, mc);
-                                DrawTriangle(b0, a1, b1, mc);
-                            }
-                        }
-                    }
+                    if (corr_mode == 2)
+                        vehicle_draw_correlation_curtain_2d(va, vb, theme, (Vector2){ccx, ccy}, self_pos, dot_scale);
 
                     float dx_p = vb->position.x - self_pos.x;
                     float dz_p = vb->position.z - self_pos.z;

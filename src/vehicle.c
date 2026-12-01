@@ -1467,8 +1467,12 @@ static void curtain_emit(const vehicle_t *va, const vehicle_t *vb,
                          int start_a, int start_b,
                          float t_lo, float t_hi, float span,
                          float t_first, float dt, Vector3 cam_pos,
-                         const theme_t *theme, int trail_mode)
+                         const theme_t *theme, int trail_mode, const float *xf)
 {
+    // xf maps world x and z to the screen for a flat top-down curtain: cx, cy, origin x, origin z, scale
+#define CURTAIN_V(p) do { \
+        if (xf) rlVertex2f(xf[0] + ((p).x - xf[2]) * xf[4], xf[1] + ((p).z - xf[3]) * xf[4]); \
+        else rlVertex3f((p).x, (p).y, (p).z); } while (0)
     // Each edge takes its drone's color in the trail mode. Speed shares one scale.
     int cmode = (trail_mode == 1 || trail_mode == 2) ? trail_mode : 3;
     float smax = va->trail_speed_max > vb->trail_speed_max
@@ -1495,32 +1499,32 @@ static void curtain_emit(const vehicle_t *va, const vehicle_t *vb,
         unsigned char ab1 = (unsigned char)(f * 160 * vb->ghost_alpha);
 
         rlColor4ub(ca0.r, ca0.g, ca0.b, aa0);
-        rlVertex3f(pa0.x, pa0.y, pa0.z);
+        CURTAIN_V(pa0);
         rlColor4ub(cb0.r, cb0.g, cb0.b, ab0);
-        rlVertex3f(pb0.x, pb0.y, pb0.z);
+        CURTAIN_V(pb0);
         rlColor4ub(ca1.r, ca1.g, ca1.b, aa1);
-        rlVertex3f(pa1.x, pa1.y, pa1.z);
+        CURTAIN_V(pa1);
 
         rlColor4ub(cb0.r, cb0.g, cb0.b, ab0);
-        rlVertex3f(pb0.x, pb0.y, pb0.z);
+        CURTAIN_V(pb0);
         rlColor4ub(cb1.r, cb1.g, cb1.b, ab1);
-        rlVertex3f(pb1.x, pb1.y, pb1.z);
+        CURTAIN_V(pb1);
         rlColor4ub(ca1.r, ca1.g, ca1.b, aa1);
-        rlVertex3f(pa1.x, pa1.y, pa1.z);
+        CURTAIN_V(pa1);
 
         pa0 = pa1; pb0 = pb1; ca0 = ca1; cb0 = cb1; last_f = f;
 
         if (t >= t_hi) break;
-        int skip = trail_lod_skip(pa1, pb1, cam_pos);
+        int skip = xf ? 0 : trail_lod_skip(pa1, pb1, cam_pos);
         t += dt * (float)(1 + skip);
         if (t > t_hi) t = t_hi;
     }
     rlEnd();
+#undef CURTAIN_V
 }
 
-void vehicle_draw_correlation_curtain(
-    const vehicle_t *va, const vehicle_t *vb,
-    const theme_t *theme, Vector3 cam_pos) {
+static void curtain_draw(const vehicle_t *va, const vehicle_t *vb,
+                         const theme_t *theme, Vector3 cam_pos, const float *xf) {
     if (va->trail_count < 2 || vb->trail_count < 2) return;
 
     int start_a = (va->trail_count < va->trail_capacity) ? 0 : va->trail_head;
@@ -1548,10 +1552,23 @@ void vehicle_draw_correlation_curtain(
     rlDisableBackfaceCulling();   // one winding, visible from both sides
     rlDisableDepthMask();
     curtain_emit(va, vb, start_a, start_b, t_lo, t_hi, span, t_first, dt, cam_pos,
-                 theme, s_curtain_mode);
+                 theme, s_curtain_mode, xf);
     rlDrawRenderBatchActive();
     rlEnableBackfaceCulling();
     rlEnableDepthMask();
+}
+
+void vehicle_draw_correlation_curtain(
+    const vehicle_t *va, const vehicle_t *vb,
+    const theme_t *theme, Vector3 cam_pos) {
+    curtain_draw(va, vb, theme, cam_pos, NULL);
+}
+
+void vehicle_draw_correlation_curtain_2d(
+    const vehicle_t *va, const vehicle_t *vb, const theme_t *theme,
+    Vector2 center, Vector3 origin, float scale) {
+    float xf[5] = { center.x, center.y, origin.x, origin.z, scale };
+    curtain_draw(va, vb, theme, (Vector3){0}, xf);
 }
 
 void vehicle_draw_correlation_line(

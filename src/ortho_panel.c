@@ -202,7 +202,7 @@ void ortho_panel_render(ortho_panel_t *op, const vehicle_t *vehicles,
                         int vehicle_count, int selected, const theme_t *theme,
                         int corr_mode, const int *pinned, int pinned_count)
 {
-    Color bg_col = theme->sky;
+    Color bg_col = op->tactical ? ColorAlpha(theme->hud_bg, 1.0f) : theme->sky;
 
     for (int v = 0; v < ORTHO_VIEW_COUNT; v++) {
         BeginTextureMode(op->targets[v]);
@@ -546,15 +546,14 @@ void ortho_panel_draw_single(const ortho_panel_t *op, int view_index,
 
     static const char *view_labels[] = { "TOP", "FRONT", "RIGHT" };
 
-    Color bg_col = (grid_alpha < 1.0f) ? theme->hud_bg : (Color){ 5, 5, 12, 200 };
-    DrawRectangle((int)x, (int)y, ps, ps, bg_col);
+    if (grid_alpha >= 1.0f) DrawRectangle((int)x, (int)y, ps, ps, (Color){ 5, 5, 12, 200 });
 
-    // In tactical mode (grid_alpha < 1), skip the 3D render texture — draw 2D only
-    // like the radar does. In normal mode, blit the 3D render.
-    if (grid_alpha >= 1.0f) {
+    // The tactical render is on the HUD background, blitted at its opacity
+    {
         Rectangle src = { 0, (float)ORTHO_TEX_SIZE, (float)ORTHO_TEX_SIZE, (float)(-ORTHO_TEX_SIZE) };
         Rectangle dst = { x, y, (float)ps, (float)ps };
-        DrawTexturePro(op->targets[i].texture, src, dst, (Vector2){0, 0}, 0.0f, WHITE);
+        Color tint = (grid_alpha < 1.0f) ? (Color){ 255, 255, 255, theme->hud_bg.a } : WHITE;
+        DrawTexturePro(op->targets[i].texture, src, dst, (Vector2){0, 0}, 0.0f, tint);
     }
 
     BeginScissorMode((int)x, (int)y, ps, ps);
@@ -612,6 +611,17 @@ void ortho_panel_draw_single(const ortho_panel_t *op, int view_index,
                 lc.a = 200;
                 DrawLineEx(sa, sb, 2.0f, lc);
             }
+        }
+    }
+
+    // Tactical insets mark each drone with a dot, like the radar
+    if (grid_alpha < 1.0f) {
+        for (int vi = 0; vi < vehicle_count; vi++) {
+            if (!vehicles[vi].active && vehicle_count > 1) continue;
+            Vector3 p = vehicles[vi].position;
+            p.y += vehicles[vi].model_scale * 0.15f;
+            Vector2 sp = world_to_panel(p, center, op->ortho_span, x, y, (float)ps, i);
+            DrawCircle((int)sp.x, (int)sp.y, ps * (vi == selected ? 0.017f : 0.014f), vehicles[vi].color);
         }
     }
 

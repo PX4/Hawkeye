@@ -1224,6 +1224,7 @@ int main(int argc, char *argv[]) {
         // Always render when tactical HUD is active (radar uses top-down data)
         if (ortho.visible || hud.mode == HUD_TACTICAL) {
             ortho_panel_update(&ortho, vehicles[selected].position);
+            ortho.tactical = hud.mode == HUD_TACTICAL;
             ortho_panel_render(&ortho, vehicles, vehicle_count,
                                selected, scene.theme,
                                corr_mode, hud.pinned, hud.pinned_count);
