@@ -261,8 +261,10 @@ static void tac_draw_speed_stack(const hud_t *h, const vehicle_t *vehicles,
                (Vector2){tag_x + body_w - lw.x, tag_y - fs_label - wy(4, sh)},
                fs_label, 0.5f, label_c);
 
-    Vector2 uw = MeasureTextEx(h->font_label, "m/s", fs_unit, 0.5f);
-    DrawTextEx(h->font_label, "m/s",
+    char unit[32] = "m/s";
+    if (v->airspeed > 0.1f) snprintf(unit, sizeof(unit), "AS %.1f | m/s", v->airspeed);
+    Vector2 uw = MeasureTextEx(h->font_label, unit, fs_unit, 0.5f);
+    DrawTextEx(h->font_label, unit,
                (Vector2){tag_x + body_w - uw.x, tag_y + tag_h + wy(4, sh)},
                fs_unit, 0.5f, dim_c);
 
