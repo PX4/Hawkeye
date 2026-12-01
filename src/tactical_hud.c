@@ -115,7 +115,7 @@ static void tac_draw_timer_status(const hud_t *h, const data_source_t *src,
         else if (src->playback.paused) snprintf(status_buf, sizeof(status_buf), "Replay paused");
         else snprintf(status_buf, sizeof(status_buf), "Replaying log...");
     } else if (connected) {
-        snprintf(status_buf, sizeof(status_buf), "MAVLink connected");
+        snprintf(status_buf, sizeof(status_buf), src->playback.interpolation ? "MAVLink interpolated" : "MAVLink connected");
     } else {
         snprintf(status_buf, sizeof(status_buf), "Waiting...");
     }

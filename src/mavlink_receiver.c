@@ -5,6 +5,7 @@
 #include <errno.h>
 #ifndef _WIN32
 #include <time.h>
+#include <math.h>
 #endif
 
 #ifdef _WIN32
@@ -121,6 +122,51 @@ static int set_nonblocking(sock_t s) {
     int flags = fcntl(s, F_GETFL, 0);
     return fcntl(s, F_SETFL, flags | O_NONBLOCK);
 #endif
+}
+
+// Wall time a sample was taken, from its own timestamp, so polling once a frame adds no timing noise.
+static double sample_wall_time(mavlink_receiver_t *recv, uint64_t usec) {
+    double t = usec * 1e-6, raw = get_wall_time() - t;
+    if (!recv->clock_known || fabs(raw - recv->clock_off) > 0.5) recv->clock_off = raw;
+    else recv->clock_off += (raw - recv->clock_off) * 0.05;
+    recv->clock_known = true;
+    return t + recv->clock_off;
+}
+
+// Call after a new sample is written to recv->state.
+static void push_sample(mavlink_receiver_t *recv, live_track_t *k, uint64_t usec) {
+    if (!recv->interp) return;
+    if (k->n == LIVE_TRACK_N) {
+        memmove(&k->s[0], &k->s[1], sizeof(k->s[0]) * (LIVE_TRACK_N - 1));
+        memmove(&k->t[0], &k->t[1], sizeof(k->t[0]) * (LIVE_TRACK_N - 1));
+        k->n--;
+    }
+    k->s[k->n] = recv->state;
+    k->t[k->n++] = sample_wall_time(recv, usec);
+}
+
+// Pick the two samples around the drawn time. That time is 1.2 sample intervals plus one poll
+// behind, so the next sample is in hand, LIVE_INTERP_MAX_DELAY_S at most. The delay is eased,
+// since a delay that follows each uneven interval moves the vehicle with it.
+static void track_resolve(live_track_t *k, double now, float poll_dt) {
+    k->seg = -1;
+    if (k->n < 2) return;
+    float want = 1.2f * (float)(k->t[k->n - 1] - k->t[0]) / (k->n - 1) + poll_dt;
+    if (want > LIVE_INTERP_MAX_DELAY_S) want = LIVE_INTERP_MAX_DELAY_S;
+    // a plain average at first, so the delay is right within a few samples, then a slow ease
+    if (k->polls < 50) k->polls++;
+    k->delay += (want - k->delay) * (1.0f / k->polls);
+    double target = now - k->delay;
+    k->seg = 0;
+    k->frac = 0.0f;
+    for (int i = k->n - 2; i >= 0; i--) {
+        if (target < k->t[i]) continue;
+        double span = k->t[i + 1] - k->t[i];
+        float f = span > 1e-6 ? (float)((target - k->t[i]) / span) : 1.0f;
+        k->seg = i;
+        k->frac = f > 1.0f ? 1.0f : f;
+        break;
+    }
 }
 
 int mavlink_receiver_init(mavlink_receiver_t *recv, uint16_t port, uint8_t channel) {
@@ -253,6 +299,8 @@ void mavlink_receiver_poll(mavlink_receiver_t *recv) {
                         recv->state.true_airspeed = hil.true_airspeed;
                         recv->state.time_usec = hil.time_usec;
                         recv->state.valid = true;
+                        push_sample(recv, &recv->pos, hil.time_usec);
+                        recv->att = recv->pos;
 
                         if (recv->debug) {
                             printf("  HIL_STATE_Q: lat=%d lon=%d alt=%d q=[%.3f,%.3f,%.3f,%.3f]\n",
@@ -278,6 +326,7 @@ void mavlink_receiver_poll(mavlink_receiver_t *recv) {
                         recv->state.quaternion[2] = att.q3;
                         recv->state.quaternion[3] = att.q4;
                         recv->state.time_usec = (uint64_t)att.time_boot_ms * 1000;
+                        push_sample(recv, &recv->att, recv->state.time_usec);
                         // Don't gate validity on attitude alone; position sets state.valid
                         // so the vehicle isn't placed at origin before a fix arrives.
                         break;
@@ -305,6 +354,7 @@ void mavlink_receiver_poll(mavlink_receiver_t *recv) {
                         recv->state.vz = gpi.vz;
                         recv->state.time_usec = (uint64_t)gpi.time_boot_ms * 1000;
                         recv->state.valid = true;
+                        push_sample(recv, &recv->pos, recv->state.time_usec);
                         if (recv->debug) {
                             printf("  GLOBAL_POSITION_INT: lat=%d lon=%d alt=%d v=[%d,%d,%d]\n",
                                    gpi.lat, gpi.lon, gpi.alt, gpi.vx, gpi.vy, gpi.vz);
@@ -314,6 +364,25 @@ void mavlink_receiver_poll(mavlink_receiver_t *recv) {
                 }
             }
         }
+    }
+
+    if (recv->interp) {
+        double poll_time = get_wall_time();
+        float poll_dt = recv->last_poll_time > 0 ? (float)(poll_time - recv->last_poll_time) : 0.0f;
+        if (poll_dt > 0.05f) poll_dt = 0.05f;
+        recv->last_poll_time = poll_time;
+        recv->poll_dt = recv->poll_dt > 0.0f ? recv->poll_dt + (poll_dt - recv->poll_dt) * 0.05f : poll_dt;
+        track_resolve(&recv->pos, poll_time, recv->poll_dt);
+        track_resolve(&recv->att, poll_time, recv->poll_dt);
+    } else if (recv->last_poll_time > 0) {
+        // off: drop the buffer, so turning it on starts from fresh samples
+        recv->pos.n = recv->att.n = 0;
+        recv->pos.seg = recv->att.seg = -1;
+        recv->pos.delay = recv->att.delay = 0.0f;
+        recv->pos.polls = recv->att.polls = 0;
+        recv->last_poll_time = 0;
+        recv->poll_dt = 0.0f;
+        recv->clock_known = false;
     }
 
     if (got_data) {

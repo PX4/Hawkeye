@@ -33,6 +33,21 @@ typedef struct {
     bool valid;
 } home_position_t;
 
+#define LIVE_INTERP_MAX_DELAY_S 0.1f
+
+#define LIVE_TRACK_N 4
+
+// The last few samples, for drawing between two of them.
+typedef struct {
+    hil_state_t s[LIVE_TRACK_N];   // oldest first
+    double t[LIVE_TRACK_N];        // wall-clock time each was taken
+    int n;
+    int seg;                       // draw between s[seg] and s[seg + 1], -1 with fewer than two samples
+    float frac;                    // 0 to 1 along that pair, as of the last poll
+    float delay;                   // seconds behind the newest sample the vehicle is drawn, eased
+    int polls;                     // frames since the buffer started, capped
+} live_track_t;
+
 typedef struct {
     sock_t sockfd;
     uint16_t port;
@@ -44,6 +59,12 @@ typedef struct {
     double last_msg_time;        // wall-clock time of last received message
     hil_state_t state;
     home_position_t home;
+    bool interp;                 // buffer samples for drawing between them, set by the data source
+    live_track_t pos, att;       // position and attitude arrive on their own clocks outside SIH
+    double clock_off;            // wall clock minus the vehicle's clock, low passed
+    bool clock_known;
+    double last_poll_time;
+    float poll_dt;               // seconds between polls, low passed
     bool sender_known;           // true once we've seen a packet
     uint8_t sender_addr[16];     // sockaddr_in stored as opaque bytes
     bool logged_rx_error;        // socket errors are logged once, not once per frame

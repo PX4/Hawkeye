@@ -19,7 +19,8 @@ typedef struct {
     bool paused;
     float speed;           // playback speed multiplier (1.0 = realtime)
     bool looping;
-    bool interpolation;    // dead-reckoning interpolation between position samples
+    bool interpolation;    // replay: dead reckon between position samples. live: draw between two samples
+    float interp_delay_s;  // live: how far behind the newest sample the vehicle is drawn while interpolating
     float progress;        // 0.0 to 1.0
     float duration_s;      // total log duration in seconds
     float position_s;      // current position in seconds

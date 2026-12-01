@@ -452,6 +452,7 @@ int main(int argc, char *argv[]) {
     memset(prev_playback_pos, 0, sizeof(prev_playback_pos));
     int insufficient_check_frames = 0;
     bool insufficient_toasted = false;
+    float interp_toast_in = 0.0f;
 
     // Per-drone markers, system markers, and pre-computed trails
     user_markers_t markers[MAX_VEHICLES] = {0};
@@ -1010,6 +1011,19 @@ int main(int argc, char *argv[]) {
             }
             last_selected_for_insuf = selected;
         }
+
+        // Live: I draws between the last two samples, one sample interval behind. Off draws each sample as it arrives.
+        if (!is_replay && !marker_input.active && IsKeyPressed(KEY_I)) {
+            bool interp = !sources[selected].playback.interpolation;
+            for (int i = 0; i < vehicle_count; i++)
+                sources[i].playback.interpolation = interp;
+            // the delay is known once samples have been buffered, so the on toast waits for it
+            interp_toast_in = interp ? 0.5f : 0.0f;
+            if (!interp) hud_toast(&hud, "Interpolation Off", 2.0f);
+        }
+        if (interp_toast_in > 0.0f && (interp_toast_in -= GetFrameTime()) <= 0.0f)
+            hud_toast(&hud, TextFormat("Predictive Interpolation %dms delay",
+                                       (int)(sources[selected].playback.interp_delay_s * 1000.0f + 0.5f)), 2.0f);
 
         // Replay playback controls (apply to all sources)
         if (is_replay && !marker_input.active) {
