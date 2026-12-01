@@ -15,7 +15,7 @@ The same information is listed below for offline reference.
 | `G`             | Toggle ground track projection                                     |
 | `F`             | Toggle terrain texture                                             |
 | `K`             | Toggle classic (red/blue) / modern (yellow/purple) arm colors      |
-| `O`             | Toggle orthographic side panel                                     |
+| `O`             | Toggle orthographic side panel. In the tactical HUD it cycles radar, radar with ortho insets, and none |
 | `Alt+1`         | Return to perspective camera                                       |
 | `Alt+2`–`Alt+7` | Fullscreen ortho view (Top / Front / Left / Right / Bottom / Back) |
 | `Ctrl+D`        | Toggle debug overlay                                               |

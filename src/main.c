@@ -900,7 +900,7 @@ int main(int argc, char *argv[]) {
 
         // Toggle ortho panel
         if (IsKeyPressed(KEY_O)) {
-            ortho.visible = !ortho.visible;
+            cycle_ortho_views(hud.mode == HUD_TACTICAL, &ortho.visible, &hud.radar_hidden);
         }
 
         // Cycle model for selected vehicle

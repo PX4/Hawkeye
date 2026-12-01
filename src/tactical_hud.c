@@ -772,8 +772,9 @@ void tactical_hud_draw(const hud_t *h, const vehicle_t *vehicles,
                          screen_w, screen_h, theme);
     tac_draw_alt_stack(h, vehicles, vehicle_count, selected,
                        screen_w, screen_h, theme);
-    tac_draw_radar(h, vehicles, vehicle_count, selected,
-                   screen_w, screen_h, theme, ortho, trail_mode, corr_mode);
+    if (!h->radar_hidden)
+        tac_draw_radar(h, vehicles, vehicle_count, selected,
+                       screen_w, screen_h, theme, ortho, trail_mode, corr_mode);
     tac_draw_gimbal_rings(h, vehicles, vehicle_count, screen_w, screen_h, theme);
 
     // Ortho insets (O toggle): side view top-left, front view top-right
