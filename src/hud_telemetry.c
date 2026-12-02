@@ -197,7 +197,7 @@ void hud_draw_status(const hud_t *h, const vehicle_t *v,
         else
             snprintf(status_buf, sizeof(status_buf), "Replaying log...");
     } else if (connected) {
-        snprintf(status_buf, sizeof(status_buf), "MAVLink SYS %u", v->sysid);
+        snprintf(status_buf, sizeof(status_buf), source->playback.interpolation ? "MAVLink SYS %u, interpolated" : "MAVLink SYS %u", v->sysid);
     } else {
         snprintf(status_buf, sizeof(status_buf), "Waiting...");
     }
