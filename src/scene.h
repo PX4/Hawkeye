@@ -6,11 +6,15 @@
 #include <stdbool.h>
 
 typedef enum {
-    CAM_MODE_CHASE = 0,
+    CAM_MODE_FOLLOW = 0,   // moves with the vehicle at a fixed compass angle
     CAM_MODE_FPV,
     CAM_MODE_FREE,
+    CAM_MODE_CHASE,        // stays behind the vehicle and turns and rolls with it, last because the Android view menu sends 0 to 2
     CAM_MODE_COUNT
 } camera_mode_t;
+
+// the two cameras that orbit the vehicle on a drag and zoom by distance
+#define CAM_ORBITS(m) ((m) == CAM_MODE_FOLLOW || (m) == CAM_MODE_CHASE)
 
 // Fullscreen orthographic views (0 = off/perspective)
 typedef enum {
@@ -32,6 +36,16 @@ typedef struct {
     float chase_distance;
     float chase_yaw;    // horizontal orbit angle (radians)
     float chase_pitch;  // vertical orbit angle (radians)
+    bool  chase_lock_heading;  // set in CAM_MODE_CHASE, the orbit yaw follows the direction of flight and chase_yaw is the offset behind it
+    float chase_heading;       // rad, the smoothed heading Chase sits behind
+    Vector3 chase_prev_pos;    // last frame's target, the course comes from how it moved
+    bool  chase_have_prev;
+    Vector3 chase_vel;         // low passed velocity
+    float chase_heading_vel;   // heading spring rate
+    Vector3 chase_follow;      // lagged point the camera hangs from
+    Vector3 chase_lag;         // low passed lead of the drone over that point
+    float chase_pull;          // 0 to 1, eased pull back at a steep nose up pitch
+    float chase_time_scale;    // flight seconds per wall second for Chase, 0 while paused
     float fpv_yaw;      // gimbal yaw offset (radians)
     float fpv_pitch;    // gimbal pitch offset (radians, 0 = forward, negative = down)
     // Grid shader
@@ -75,6 +89,7 @@ void scene_update_camera(scene_t *s, Vector3 vehicle_pos, Quaternion vehicle_rot
 
 // Handle camera mode toggle input.
 void scene_handle_input(scene_t *s);
+const char *scene_camera_name(const scene_t *s);
 
 // Draw the world (ground, sky). Call between BeginMode3D/EndMode3D.
 void scene_draw(const scene_t *s);

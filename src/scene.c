@@ -245,7 +245,7 @@ float scene_px_per_m(const scene_t *s) {
 }
 
 void scene_init(scene_t *s) {
-    s->cam_mode = CAM_MODE_CHASE;
+    s->cam_mode = CAM_MODE_FOLLOW;
     theme_registry_init(&s->theme_reg);
     s->theme_index = 0;
     s->theme_1988_active = false;
@@ -257,6 +257,10 @@ void scene_init(scene_t *s) {
     s->chase_distance = 3.0f;
     s->chase_yaw = 0.0f;
     s->chase_pitch = 0.4f;  // ~23° above horizontal
+    s->chase_time_scale = 1.0f;
+    s->chase_lock_heading = false;
+    s->chase_heading = 0.0f;
+    s->chase_have_prev = false;
     s->fpv_yaw = 0.0f;
     s->fpv_pitch = 0.0f;
 
@@ -340,15 +344,104 @@ void scene_init(scene_t *s) {
     SetShaderValue(s->lighting_shader, loc_ghost, &ghost_default, SHADER_UNIFORM_FLOAT);
 }
 
-static void update_chase_camera(scene_t *s, Vector3 pos) {
+// hand tuned feel constants for the Chase camera
+#define CHASE_VEL_TAU   0.23f   // s, velocity low pass
+#define CHASE_BLEND_LO  1.0f    // m/s, below this the nose leads
+#define CHASE_BLEND_HI  4.0f    // m/s, above this the line of travel leads
+#define CHASE_YAW_OMEGA 5.6f    // rad/s, heading spring
+#define CHASE_POS_RATE  4.0f    // 1/s, position correction on top of the velocity ride
+#define CHASE_LAG_TAU   0.15f   // s, low pass on the slide
+#define CHASE_MAX_LAG   0.40f    // of chase distance
+#define CHASE_PITCH_LO  30.0f   // deg nose up, the pull back starts here
+#define CHASE_PITCH_OUT 0.60f   // of chase distance, pull back with the nose straight up
+#define CHASE_PITCH_TAU 0.25f   // s, ease on the pull back
+
+const char *scene_camera_name(const scene_t *s) {
+    static const char *names[CAM_MODE_COUNT] = {"Follow", "FPV", "Free", "Chase"};
+    return names[s->cam_mode];
+}
+
+static float wrap_pi(float a) {
+    while (a > PI) a -= 2.0f * PI;
+    while (a < -PI) a += 2.0f * PI;
+    return a;
+}
+
+static void update_chase_camera(scene_t *s, Vector3 pos, Quaternion rot) {
     float dist = s->chase_distance;
 
-    // Spherical coordinates around the target
-    float cam_x = pos.x + dist * cosf(s->chase_pitch) * sinf(s->chase_yaw);
-    float cam_y = pos.y + dist * sinf(s->chase_pitch);
-    float cam_z = pos.z + dist * cosf(s->chase_pitch) * cosf(s->chase_yaw);
+    // Follow orbits at a world angle. In Chase the orbit turns with the vehicle,
+    // so chase_yaw is the angle behind it the user set.
+    float yaw = s->chase_yaw;
+    Vector3 anchor = pos;
+    if (s->chase_lock_heading) {
+        // flight time, so the view is the same at every playback speed and holds on a pause
+        float dt = fminf(GetFrameTime() * s->chase_time_scale, 0.4f);
+        Vector3 from = s->chase_prev_pos;
+        Vector3 d = Vector3Subtract(pos, from);
+        Vector3 fwd = Vector3RotateByQuaternion((Vector3){0, 0, -1}, rot);
+        float nose = atan2f(-fwd.x, -fwd.z);
+        // first frame of Chase or a seek, snap rather than swing
+        if (!s->chase_have_prev || Vector3Length(d) > 20.0f) {
+            s->chase_have_prev = true;
+            s->chase_vel = (Vector3){0};
+            s->chase_heading = nose;
+            s->chase_heading_vel = 0.0f;
+            s->chase_follow = pos;
+            s->chase_lag = (Vector3){0};
+            s->chase_pull = 0.0f;
+            from = pos;
+            d = (Vector3){0};
+        }
+        s->chase_prev_pos = pos;
 
-    s->camera.target = pos;
+        // steps of at most 0.05 s keep the springs stable at fast playback
+        int steps = (int)ceilf(dt / 0.05f);
+        float h = steps ? dt / steps : 0.0f;
+        for (int i = 1; i <= steps && h > 1e-5f; i++) {
+            Vector3 p = Vector3Add(from, Vector3Scale(d, (float)i / steps));
+            // low passed velocity, the course comes from it
+            float a = 1.0f - expf(-h / CHASE_VEL_TAU);
+            s->chase_vel = Vector3Lerp(s->chase_vel, Vector3Scale(d, 1.0f / dt), a);
+            float speed = sqrtf(s->chase_vel.x * s->chase_vel.x + s->chase_vel.z * s->chase_vel.z);
+            float course = atan2f(-s->chase_vel.x, -s->chase_vel.z);
+            // the line of travel, on the side the camera is already on, so a reversal does not swing the view around
+            if (cosf(course - s->chase_heading) < 0.0f) course += PI;
+
+            // nose at a hover, line of travel at speed, blended between
+            float w = Clamp((speed - CHASE_BLEND_LO) / (CHASE_BLEND_HI - CHASE_BLEND_LO), 0.0f, 1.0f);
+            float target = nose + wrap_pi(course - nose) * w;
+
+            // critically damped springs on the heading and on the point the camera hangs from
+            float k = CHASE_YAW_OMEGA;
+            float acc = k * k * wrap_pi(target - s->chase_heading) - 2.0f * k * s->chase_heading_vel;
+            s->chase_heading_vel += acc * h;
+            s->chase_heading += s->chase_heading_vel * h;
+            // ride the smoothed velocity and correct slowly, so sample to sample jitter does not reach the view
+            s->chase_follow = Vector3Add(s->chase_follow, Vector3Scale(s->chase_vel, h));
+            s->chase_follow = Vector3Lerp(s->chase_follow, p, 1.0f - expf(-h * CHASE_POS_RATE));
+            Vector3 lag = Vector3Subtract(p, s->chase_follow);
+            float max_lag = dist * CHASE_MAX_LAG;
+            if (Vector3Length(lag) > max_lag)
+                s->chase_follow = Vector3Subtract(p, Vector3Scale(Vector3Normalize(lag), max_lag));
+            // the slide is the low passed lag, so a jump in the drawn position moves camera and drone together
+            s->chase_lag = Vector3Lerp(s->chase_lag, Vector3Subtract(p, s->chase_follow), 1.0f - expf(-h / CHASE_LAG_TAU));
+        }
+        anchor = Vector3Subtract(pos, s->chase_lag);
+        yaw = s->chase_heading + s->chase_yaw;
+
+        // ease back as the nose climbs past CHASE_PITCH_LO
+        float up = (asinf(Clamp(fwd.y, -1.0f, 1.0f)) * RAD2DEG - CHASE_PITCH_LO) / (90.0f - CHASE_PITCH_LO);
+        s->chase_pull += (Clamp(up, 0.0f, 1.0f) - s->chase_pull) * (1.0f - expf(-dt / CHASE_PITCH_TAU));
+        dist *= 1.0f + CHASE_PITCH_OUT * s->chase_pull;
+    }
+
+    // Spherical coordinates around the anchor
+    float cam_x = anchor.x + dist * cosf(s->chase_pitch) * sinf(yaw);
+    float cam_y = anchor.y + dist * sinf(s->chase_pitch);
+    float cam_z = anchor.z + dist * cosf(s->chase_pitch) * cosf(yaw);
+
+    s->camera.target = anchor;
     s->camera.position = (Vector3){cam_x, cam_y, cam_z};
     s->camera.up = (Vector3){0, 1, 0};
 }
@@ -434,9 +527,15 @@ void scene_update_camera(scene_t *s, Vector3 vehicle_pos, Quaternion vehicle_rot
 
     s->camera.projection = CAMERA_PERSPECTIVE;
     switch (s->cam_mode) {
-        case CAM_MODE_CHASE:
-            update_chase_camera(s, vehicle_pos);
+        case CAM_MODE_FOLLOW:
+        case CAM_MODE_CHASE: {
+            bool lock = s->cam_mode == CAM_MODE_CHASE;
+            // Chase starts from straight behind
+            if (lock && !s->chase_lock_heading) { s->chase_have_prev = false; s->chase_yaw = 0.0f; }
+            s->chase_lock_heading = lock;
+            update_chase_camera(s, vehicle_pos, vehicle_rot);
             break;
+        }
         case CAM_MODE_FPV:
             update_fpv_camera(s, vehicle_pos, vehicle_rot);
             break;
@@ -535,9 +634,10 @@ void scene_handle_input(scene_t *s) {
         s->ortho_mode = ORTHO_NONE;  // return to perspective on camera toggle
         s->free_track = false;
         s->ortho_pan = (Vector3){0};
-        s->cam_mode = (s->cam_mode + 1) % CAM_MODE_COUNT;
-        const char *names[] = {"Chase", "FPV", "Free"};
-        printf("Camera: %s\n", names[s->cam_mode]);
+        // Follow, Chase, FPV, Free
+        static const camera_mode_t next[CAM_MODE_COUNT] = { CAM_MODE_CHASE, CAM_MODE_FREE, CAM_MODE_FOLLOW, CAM_MODE_FPV };
+        s->cam_mode = next[s->cam_mode];
+        printf("Camera: %s\n", scene_camera_name(s));
 
         s->camera.up = (Vector3){0, 1, 0};
         s->fpv_yaw = 0.0f;
@@ -582,7 +682,7 @@ void scene_handle_input(scene_t *s) {
     // Mouse drag to orbit/look (left button, perspective only)
     if (s->ortho_mode == ORTHO_NONE && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
         Vector2 delta = GetMouseDelta();
-        if (s->cam_mode == CAM_MODE_CHASE) {
+        if (CAM_ORBITS(s->cam_mode)) {
             s->chase_yaw   -= delta.x * 0.005f;
             s->chase_pitch += delta.y * 0.005f;
             if (s->chase_pitch < -1.2f) s->chase_pitch = -1.2f;
@@ -633,8 +733,8 @@ void scene_handle_input(scene_t *s) {
     if (!IsKeyDown(KEY_LEFT_ALT) && !IsKeyDown(KEY_RIGHT_ALT) && s->ortho_mode == ORTHO_NONE) {
         float wheel = GetMouseWheelMove();
         if (wheel != 0.0f) {
-            if (s->cam_mode == CAM_MODE_CHASE) {
-                // Chase: combined distance + FOV for natural zoom feel
+            if (CAM_ORBITS(s->cam_mode)) {
+                // Follow and Chase zoom by distance and FOV together for a natural feel
                 // finer steps up close, where small models sit in the tactical HUD
                 float before = s->chase_distance;
                 s->chase_distance -= wheel * fminf(0.5f, s->chase_distance * 0.15f);

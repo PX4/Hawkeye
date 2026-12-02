@@ -45,6 +45,7 @@ static inline void tactical_refit(scene_t *s, const vehicle_t *vehicles, int sel
         float was = tactical_fit_distance(s, &vehicles[st->selected], tactical_entry_fit(&vehicles[st->selected]));
         float now = tactical_fit_distance(s, &vehicles[selected], tactical_entry_fit(&vehicles[selected]));
         if (was > 0.0f && now > 0.0f) s->chase_distance *= now / was;
+        s->chase_have_prev = false;
     }
     // aspect ratio scaling, exact for a flat model, close enough for the rest
     if (st->w > 0 && st->h > 0 && (w != st->w || h != st->h))

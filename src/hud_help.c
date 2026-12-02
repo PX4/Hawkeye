@@ -23,7 +23,7 @@ void hud_draw_help(Font font_value, Font font_label,
     // 3 balanced columns
     shortcut_entry_t col1[] = {
         {NULL,          "VIEW"},
-        {"C",           "Camera mode (Chase/FPV/Free)"},
+        {"C",           "Camera mode (Follow/Chase/FPV/Free)"},
         {"V",           "View mode (Grid/Rez/Snow)"},
         {"F",           "Terrain texture"},
         {"K",           "Arm colors (classic/modern)"},

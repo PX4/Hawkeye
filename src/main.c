@@ -710,7 +710,9 @@ int main(int argc, char *argv[]) {
 
         // Handle input (blocked during marker label entry)
         if (!marker_input.active) {
+        camera_mode_t cam_before = scene.cam_mode;
         scene_handle_input(&scene);
+        if (scene.cam_mode != cam_before) hud_toast(&hud, TextFormat("%s Camera", scene_camera_name(&scene)), 2.0f);
 
         // P key: switch between Swarm / Ghost / Grid modes during multi-file replay
         // P key: mode switcher for multi-file replay
@@ -1233,6 +1235,7 @@ int main(int argc, char *argv[]) {
             Vector3 cam_target = vehicles[selected].position;
             if (hud.mode != HUD_CONSOLE)
                 cam_target.y += scene.chase_distance * TACTICAL_AIM_UP;
+            scene.chase_time_scale = sources[selected].playback.paused ? 0.0f : sources[selected].playback.speed;
             if (hud.mode != HUD_CONSOLE) tactical_refit(&scene, vehicles, selected, &tac_fit);
             scene_update_camera(&scene, cam_target, vehicles[selected].rotation);
         }

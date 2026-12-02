@@ -680,7 +680,9 @@ static void frame(void *arg) {
     // Dialog, when active, captures all keyboard input. Mirrors native's
     // blocking draw_prompt_dialog semantics without blocking the frame loop.
     if (!g.marker_input.active && !g.dialog.active) {
+        camera_mode_t cam_before = g.scene.cam_mode;
         scene_handle_input(&g.scene);
+        if (g.scene.cam_mode != cam_before) hud_toast(&g.hud, TextFormat("%s Camera", scene_camera_name(&g.scene)), 2.0f);
 
         // P key mode switcher (main.c:682-792)
         if (IsKeyPressed(KEY_P) && g.log_loaded && g.vehicle_count > 1) {
@@ -1076,6 +1078,7 @@ static void frame(void *arg) {
         Vector3 cam_target = g.vehicles[g.selected].position;
         if (g.hud.mode != HUD_CONSOLE)
             cam_target.y += g.scene.chase_distance * TACTICAL_AIM_UP;
+        g.scene.chase_time_scale = g.sources[g.selected].playback.paused ? 0.0f : g.sources[g.selected].playback.speed;
         if (g.hud.mode != HUD_CONSOLE) tactical_refit(&g.scene, g.vehicles, g.selected, &g.tac_fit);
         scene_update_camera(&g.scene, cam_target, g.vehicles[g.selected].rotation);
     }
