@@ -235,6 +235,15 @@ static Texture2D gen_ground_texture(void) {
     return tex;
 }
 
+#define CHASE_DIST_MIN 0.3f
+#define CHASE_DIST_MAX 30.0f
+
+float scene_px_per_m(const scene_t *s) {
+    // an ortho view keeps its span in camera.fovy, the lens angle is in the held perspective camera
+    float fovy = s->in_ortho ? s->persp_camera.fovy : s->camera.fovy;
+    return GetScreenHeight() / (2.0f * tanf(fovy * DEG2RAD * 0.5f));
+}
+
 void scene_init(scene_t *s) {
     s->cam_mode = CAM_MODE_CHASE;
     theme_registry_init(&s->theme_reg);
@@ -626,12 +635,17 @@ void scene_handle_input(scene_t *s) {
         if (wheel != 0.0f) {
             if (s->cam_mode == CAM_MODE_CHASE) {
                 // Chase: combined distance + FOV for natural zoom feel
-                s->chase_distance -= wheel * 0.5f;
-                if (s->chase_distance < 1.5f) s->chase_distance = 1.5f;
-                if (s->chase_distance > 30.0f) s->chase_distance = 30.0f;
-                // FOV widens as distance increases, narrows as it decreases
-                float t = (s->chase_distance - 1.5f) / (30.0f - 1.5f);
-                s->camera.fovy = 40.0f + t * 40.0f;  // 40° close, 80° far
+                // finer steps up close, where small models sit in the tactical HUD
+                float before = s->chase_distance;
+                s->chase_distance -= wheel * fminf(0.5f, s->chase_distance * 0.15f);
+                if (s->chase_distance < CHASE_DIST_MIN) s->chase_distance = CHASE_DIST_MIN;
+                if (s->chase_distance > CHASE_DIST_MAX) s->chase_distance = CHASE_DIST_MAX;
+                // FOV widens as distance increases, narrows as it decreases, 40° over the range
+                // both ends held to the zoom range, so a distance set from outside it does not swing the lens
+                float t0 = Clamp(before - 1.5f, 0.0f, CHASE_DIST_MAX - 1.5f);
+                float t1 = Clamp(s->chase_distance - 1.5f, 0.0f, CHASE_DIST_MAX - 1.5f);
+                s->camera.fovy += (t1 - t0) / (CHASE_DIST_MAX - 1.5f) * 40.0f;
+                s->camera.fovy = Clamp(s->camera.fovy, 10.0f, 120.0f);
             } else {
                 s->camera.fovy -= wheel * 5.0f;
                 if (s->camera.fovy < 10.0f) s->camera.fovy = 10.0f;

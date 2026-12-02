@@ -232,7 +232,7 @@ static struct hawkeye_state {
     ortho_panel_t ortho;
     bool          show_hud;
     float         saved_chase_distance;
-    float         tactical_chase_target;
+    tactical_fit_state_t tac_fit;
 
     // Selection + chord
     int           selected;
@@ -722,15 +722,17 @@ static void frame(void *arg) {
 
         // H HUD mode cycle (main.c:806)
         if (IsKeyPressed(KEY_H)) {
-            hud_mode_t prev_mode = g.hud.mode;
             g.hud.mode = (g.hud.mode + 1) % HUD_MODE_COUNT;
             const char *mode_names[] = { "Console HUD", "Tactical HUD", "HUD Off" };
             hud_toast(&g.hud, mode_names[g.hud.mode], 2.0f);
             g.show_hud = (g.hud.mode != HUD_OFF);
             if (g.hud.mode == HUD_TACTICAL) {
                 g.saved_chase_distance = g.scene.chase_distance;
-                g.scene.chase_distance = g.tactical_chase_target;
-            } else if (prev_mode == HUD_TACTICAL) {
+                g.scene.chase_distance = tactical_fit_distance(&g.scene, &g.vehicles[g.selected],
+                                                               tactical_entry_fit(&g.vehicles[g.selected]));
+                g.tac_fit = (tactical_fit_state_t){ g.selected, GetScreenWidth(), GetScreenHeight() };
+            } else if (g.hud.mode == HUD_CONSOLE) {
+                // HUD Off comes after tactical and keeps its framing, console gets its own back
                 g.scene.chase_distance = g.saved_chase_distance;
             }
         }
@@ -1072,8 +1074,9 @@ static void frame(void *arg) {
     // Camera update (main.c:1177)
     {
         Vector3 cam_target = g.vehicles[g.selected].position;
-        if (g.hud.mode == HUD_TACTICAL)
-            cam_target.y += g.scene.chase_distance * 0.10f;
+        if (g.hud.mode != HUD_CONSOLE)
+            cam_target.y += g.scene.chase_distance * TACTICAL_AIM_UP;
+        if (g.hud.mode != HUD_CONSOLE) tactical_refit(&g.scene, g.vehicles, g.selected, &g.tac_fit);
         scene_update_camera(&g.scene, cam_target, g.vehicles[g.selected].rotation);
     }
 
@@ -1433,7 +1436,6 @@ int hawkeye_init(const char *canvas_id, int width, int height) {
     g.show_corr_labels = true;
     g.show_axes      = false;
     g.show_marker_labels = true;
-    g.tactical_chase_target = 1.6f;
     g.last_selected_for_insuf = -1;
 
     g.markers[0].current = -1;

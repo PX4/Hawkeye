@@ -88,4 +88,7 @@ void scene_draw_ortho_ground(const scene_t *s, int screen_w, int screen_h);
 // Cleanup scene resources.
 void scene_cleanup(scene_t *s);
 
+// pixels one meter covers on screen at one meter from the perspective camera
+float scene_px_per_m(const scene_t *s);
+
 #endif

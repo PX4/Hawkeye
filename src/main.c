@@ -433,7 +433,7 @@ int main(int argc, char *argv[]) {
     memset(last_pos, 0, sizeof(last_pos));
     bool show_hud = true;
     float saved_chase_distance = 0.0f;
-    float tactical_chase_target = 1.6f;
+    tactical_fit_state_t tac_fit = {0};
 
     // Key chord state for two-digit drone selection (10-16)
     int chord_first = -1;       // first digit pressed (-1 = no chord in progress)
@@ -842,7 +842,6 @@ int main(int argc, char *argv[]) {
 
         // Cycle HUD mode: Console → Tactical → Off
         if (IsKeyPressed(KEY_H)) {
-            hud_mode_t prev_mode = hud.mode;
             hud.mode = (hud.mode + 1) % HUD_MODE_COUNT;
             const char *mode_names[] = { "Console HUD", "Tactical HUD", "HUD Off" };
             hud_toast(&hud, mode_names[hud.mode], 2.0f);
@@ -850,8 +849,11 @@ int main(int argc, char *argv[]) {
 
             if (hud.mode == HUD_TACTICAL) {
                 saved_chase_distance = scene.chase_distance;
-                scene.chase_distance = tactical_chase_target;
-            } else if (prev_mode == HUD_TACTICAL) {
+                scene.chase_distance = tactical_fit_distance(&scene, &vehicles[selected],
+                                                             tactical_entry_fit(&vehicles[selected]));
+                tac_fit = (tactical_fit_state_t){ selected, GetScreenWidth(), GetScreenHeight() };
+            } else if (hud.mode == HUD_CONSOLE) {
+                // HUD Off comes after tactical and keeps its framing, console gets its own back
                 scene.chase_distance = saved_chase_distance;
             }
         }
@@ -1229,8 +1231,9 @@ int main(int argc, char *argv[]) {
         // Update camera to follow selected vehicle
         {
             Vector3 cam_target = vehicles[selected].position;
-            if (hud.mode == HUD_TACTICAL)
-                cam_target.y += scene.chase_distance * 0.10f;
+            if (hud.mode != HUD_CONSOLE)
+                cam_target.y += scene.chase_distance * TACTICAL_AIM_UP;
+            if (hud.mode != HUD_CONSOLE) tactical_refit(&scene, vehicles, selected, &tac_fit);
             scene_update_camera(&scene, cam_target, vehicles[selected].rotation);
         }
 

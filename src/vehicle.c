@@ -847,6 +847,40 @@ void vehicle_update(vehicle_t *v, const hil_state_t *state, const home_position_
     }
 }
 
+// OBJ model: flat in XY, thin in Z (Z is model's up).
+// Raylib: Y is up. Rotate +90° around X so model Z → Raylib Y,
+// then apply per-model roll/pitch/yaw corrections.
+static Matrix vehicle_base_rot(const vehicle_t *v) {
+    return MatrixMultiply(
+        MatrixMultiply(
+            MatrixMultiply(
+                MatrixRotateX(90.0f * DEG2RAD),
+                MatrixRotateX(v->roll_offset_deg * DEG2RAD)),
+            MatrixRotateZ(v->pitch_offset_deg * DEG2RAD)),
+        MatrixRotateY(v->yaw_offset_deg * DEG2RAD));
+}
+
+float vehicle_chase_fit_distance(const vehicle_t *v, float px_per_m, float pitch,
+                                 float aim_up, float width_px) {
+    if (width_px <= 0.0f) return 0.0f;
+    Matrix m = MatrixMultiply(MatrixScale(v->model_scale, v->model_scale, v->model_scale),
+                              vehicle_base_rot(v));
+    float k = 2.0f * px_per_m / width_px, sp = sinf(pitch), cp = cosf(pitch);
+    // each vertex needs the origin this deep to stay inside the width, which is how far it
+    // sits toward the camera plus the depth its own sideways offset takes
+    float depth = 0.0f;
+    for (int i = 0; i < v->model.meshCount; i++) {
+        const Mesh *mesh = &v->model.meshes[i];
+        for (int j = 0; mesh->vertices && j < mesh->vertexCount; j++) {
+            const float *p = &mesh->vertices[j * 3];
+            Vector3 c = Vector3Transform((Vector3){ p[0], p[1], p[2] }, m);
+            float need = c.y * sp + c.z * cp + fabsf(c.x) * k;
+            if (need > depth) depth = need;
+        }
+    }
+    return depth / (1.0f + aim_up * sp);
+}
+
 void vehicle_draw(vehicle_t *v, const theme_t *theme, bool selected,
                   int trail_mode, bool show_ground_track, Vector3 cam_pos,
                   bool classic_colors) {
@@ -868,16 +902,7 @@ void vehicle_draw(vehicle_t *v, const theme_t *theme, bool selected,
     role_colors[MAT_ROLE_BODY_MID] = (Color){ 22, 22, 74, 255 };
     role_colors[MAT_ROLE_PROP]     = (Color){ 80, 117, 162, 255 };
     role_colors[MAT_ROLE_MOTOR]    = (Color){ 14, 20, 30, 255 };
-    // OBJ model: flat in XY, thin in Z (Z is model's up).
-    // Raylib: Y is up. Rotate +90° around X so model Z → Raylib Y,
-    // then apply per-model roll/pitch/yaw corrections.
-    Matrix base_rot = MatrixMultiply(
-        MatrixMultiply(
-            MatrixMultiply(
-                MatrixRotateX(90.0f * DEG2RAD),
-                MatrixRotateX(v->roll_offset_deg * DEG2RAD)),
-            MatrixRotateZ(v->pitch_offset_deg * DEG2RAD)),
-        MatrixRotateY(v->yaw_offset_deg * DEG2RAD));
+    Matrix base_rot = vehicle_base_rot(v);
     Matrix rot = QuaternionToMatrix(v->rotation);
     Matrix scale = MatrixScale(v->model_scale, v->model_scale, v->model_scale);
     Matrix trans = MatrixTranslate(v->position.x, v->position.y, v->position.z);

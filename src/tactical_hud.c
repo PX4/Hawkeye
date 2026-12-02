@@ -223,7 +223,7 @@ static void tac_draw_heading(const hud_t *h, const vehicle_t *v,
 static void tac_draw_speed_stack(const hud_t *h, const vehicle_t *vehicles,
                                   int vehicle_count, int selected,
                                   int sw, int sh, const theme_t *theme) {
-    float anchor = sw * 0.25f;
+    float anchor = sw * (0.5f - TACTICAL_TAG_GAP * 0.5f);
     float cy = sh * 0.5f;
 
     float body_w = wx(102, sw);
@@ -283,7 +283,7 @@ static void tac_draw_speed_stack(const hud_t *h, const vehicle_t *vehicles,
 static void tac_draw_alt_stack(const hud_t *h, const vehicle_t *vehicles,
                                 int vehicle_count, int selected,
                                 int sw, int sh, const theme_t *theme) {
-    float anchor = sw * 0.75f;
+    float anchor = sw * (0.5f + TACTICAL_TAG_GAP * 0.5f);
     float cy = sh * 0.5f;
 
     float body_w = wx(102, sw);
