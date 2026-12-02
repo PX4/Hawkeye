@@ -44,6 +44,10 @@ typedef struct {
     float chase_heading_vel;   // heading spring rate
     Vector3 chase_follow;      // lagged point the camera hangs from
     Vector3 chase_lag;         // low passed lead of the drone over that point
+    float chase_roll;          // rad, the bank the Chase view is rolled to
+    float chase_roll_vel;      // rad/s
+    float chase_roll_dir;      // -1 or 1, the way the last flip turned the view, 0 for none
+    float chase_roll_hold;     // s left that chase_roll_dir is remembered
     float chase_pull;          // 0 to 1, eased pull back at a steep nose up pitch
     float chase_time_scale;    // flight seconds per wall second for Chase, 0 while paused
     float fpv_yaw;      // gimbal yaw offset (radians)

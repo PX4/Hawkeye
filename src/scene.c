@@ -349,12 +349,15 @@ void scene_init(scene_t *s) {
 #define CHASE_BLEND_LO  1.0f    // m/s, below this the nose leads
 #define CHASE_BLEND_HI  4.0f    // m/s, above this the line of travel leads
 #define CHASE_YAW_OMEGA 5.6f    // rad/s, heading spring
-#define CHASE_POS_RATE  4.0f    // 1/s, position correction on top of the velocity ride
+#define CHASE_POS_RATE  5.5f    // 1/s, position correction on top of the velocity ride
 #define CHASE_LAG_TAU   0.15f   // s, low pass on the slide
-#define CHASE_MAX_LAG   0.40f    // of chase distance
+#define CHASE_MAX_LAG   0.25f    // of chase distance
 #define CHASE_PITCH_LO  30.0f   // deg nose up, the pull back starts here
 #define CHASE_PITCH_OUT 0.60f   // of chase distance, pull back with the nose straight up
 #define CHASE_PITCH_TAU 0.25f   // s, ease on the pull back
+#define CHASE_ROLL_RATE 360.0f  // deg/s, the fastest the view rolls
+#define CHASE_ROLL_ACC  1800.0f // deg/s^2, how fast the roll speeds up and slows down
+#define CHASE_ROLL_HOLD 6.0f    // s, a second flip within this turns the same way as the first
 
 const char *scene_camera_name(const scene_t *s) {
     static const char *names[CAM_MODE_COUNT] = {"Follow", "FPV", "Free", "Chase"};
@@ -390,6 +393,10 @@ static void update_chase_camera(scene_t *s, Vector3 pos, Quaternion rot) {
             s->chase_follow = pos;
             s->chase_lag = (Vector3){0};
             s->chase_pull = 0.0f;
+            s->chase_roll = 0.0f;
+            s->chase_roll_dir = 0.0f;
+            s->chase_roll_vel = 0.0f;
+            s->chase_roll_hold = 0.0f;
             from = pos;
             d = (Vector3){0};
         }
@@ -434,6 +441,26 @@ static void update_chase_camera(scene_t *s, Vector3 pos, Quaternion rot) {
         float up = (asinf(Clamp(fwd.y, -1.0f, 1.0f)) * RAD2DEG - CHASE_PITCH_LO) / (90.0f - CHASE_PITCH_LO);
         s->chase_pull += (Clamp(up, 0.0f, 1.0f) - s->chase_pull) * (1.0f - expf(-dt / CHASE_PITCH_TAU));
         dist *= 1.0f + CHASE_PITCH_OUT * s->chase_pull;
+
+        // the view rolls with the bank
+        Vector3 right = Vector3RotateByQuaternion((Vector3){1, 0, 0}, rot);
+        Vector3 top = Vector3RotateByQuaternion((Vector3){0, 1, 0}, rot);
+        float err = wrap_pi(atan2f(-right.y, top.y) - s->chase_roll);
+        // A nose over flip reads as a half turn of bank, twice in a loop. The view keeps turning
+        // the way the last one went, so it goes around once and does not roll back.
+        s->chase_roll_hold = fmaxf(s->chase_roll_hold - dt, 0.0f);
+        if (s->chase_roll_hold <= 0.0f) s->chase_roll_dir = 0.0f;
+        if (fabsf(err) > 150.0f * DEG2RAD) {
+            if (s->chase_roll_dir != 0.0f && err * s->chase_roll_dir < 0.0f) err += 2.0f * PI * s->chase_roll_dir;
+            else s->chase_roll_dir = err < 0.0f ? -1.0f : 1.0f;
+            s->chase_roll_hold = CHASE_ROLL_HOLD;
+        }
+        // speed and acceleration limits, so a flip eases in and out
+        float lim = fminf(CHASE_ROLL_RATE * DEG2RAD, sqrtf(CHASE_ROLL_ACC * DEG2RAD * fabsf(err)));
+        float want = dt > 1e-5f ? Clamp(err / dt, -lim, lim) : s->chase_roll_vel;
+        float dv = CHASE_ROLL_ACC * DEG2RAD * dt;
+        s->chase_roll_vel += Clamp(want - s->chase_roll_vel, -dv, dv);
+        s->chase_roll = wrap_pi(s->chase_roll + s->chase_roll_vel * dt);
     }
 
     // Spherical coordinates around the anchor
@@ -444,6 +471,10 @@ static void update_chase_camera(scene_t *s, Vector3 pos, Quaternion rot) {
     s->camera.target = anchor;
     s->camera.position = (Vector3){cam_x, cam_y, cam_z};
     s->camera.up = (Vector3){0, 1, 0};
+    // full roll from behind, none from the side, mirrored from the front
+    if (s->chase_lock_heading)
+        s->camera.up = Vector3RotateByAxisAngle(s->camera.up, Vector3Subtract(anchor, s->camera.position),
+                                                s->chase_roll * cosf(s->chase_yaw));
 }
 
 static void update_fpv_camera(scene_t *s, Vector3 pos, Quaternion rot) {
