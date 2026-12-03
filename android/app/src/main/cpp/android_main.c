@@ -414,7 +414,7 @@ static void handle_view_touch(scene_t *s, int *prev_count, Vector2 *prev_touch,
                 case ORTHO_RIGHT:  s->ortho_pan.z -= d.x * k; s->ortho_pan.y += d.y * k; break;
                 default: break;
             }
-        } else if (s->cam_mode == CAM_MODE_CHASE) {
+        } else if (CAM_ORBITS(s->cam_mode)) {
             s->chase_yaw   -= d.x * TOUCH_ORBIT_SENSITIVITY;
             s->chase_pitch += d.y * TOUCH_ORBIT_SENSITIVITY;
             if (s->chase_pitch < -1.2f) s->chase_pitch = -1.2f;  // match desktop clamp
@@ -435,7 +435,7 @@ static void handle_view_touch(scene_t *s, int *prev_count, Vector2 *prev_touch,
             s->ortho_span *= (1.0f - dd * TOUCH_ZOOM_SENSITIVITY);
             if (s->ortho_span <  10.0f) s->ortho_span =  10.0f;
             if (s->ortho_span > 500.0f) s->ortho_span = 500.0f;
-        } else if (s->cam_mode == CAM_MODE_CHASE) {
+        } else if (CAM_ORBITS(s->cam_mode)) {
             s->chase_distance *= (1.0f - dd * TOUCH_ZOOM_SENSITIVITY);
             if (s->chase_distance < TOUCH_MIN_ORBIT_DIST) s->chase_distance = TOUCH_MIN_ORBIT_DIST;
             if (s->chase_distance > TOUCH_MAX_ORBIT_DIST) s->chase_distance = TOUCH_MAX_ORBIT_DIST;

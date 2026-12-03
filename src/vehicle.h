@@ -180,6 +180,11 @@ Color vehicle_marker_color(float roll, float fwd, float lat, float vert, float t
                            float speed_max, const theme_t *theme, int trail_mode,
                            Color drone_color);
 
+// Camera distance at which the level model, seen from behind and above at pitch, is width_px
+// wide on screen. aim_up is how far above the vehicle the camera aims, as a share of the distance.
+float vehicle_chase_fit_distance(const vehicle_t *v, float px_per_m, float pitch,
+                                 float aim_up, float width_px);
+
 // Draw correlation curtain between two vehicles (cross-vehicle overlay).
 void vehicle_draw_correlation_curtain(
     const vehicle_t *va, const vehicle_t *vb,

@@ -150,9 +150,9 @@ void marker_cycle(user_markers_t *um, sys_markers_t *sm,
             scene->camera.position = seek_pos;
             scene->camera.target = vehicle->position;
         } else {
-            // Return to chase camera if free mode was active
+            // Return to the follow camera if free mode was active
             if (scene->cam_mode == CAM_MODE_FREE) {
-                scene->cam_mode = CAM_MODE_CHASE;
+                scene->cam_mode = CAM_MODE_FOLLOW;
                 scene->free_track = false;
             }
             // Seek and sync state
