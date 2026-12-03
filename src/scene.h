@@ -49,6 +49,7 @@ typedef struct {
     float chase_roll_dir;      // -1 or 1, the way the last flip turned the view, 0 for none
     float chase_roll_hold;     // s left that chase_roll_dir is remembered
     float chase_pull;          // 0 to 1, eased pull back at a steep nose up pitch
+    float chase_group_max;     // m, how far the scroll zooms out while a group is framed, 0 for none
     float chase_time_scale;    // flight seconds per wall second for Chase, 0 while paused
     float fpv_yaw;      // gimbal yaw offset (radians)
     float fpv_pitch;    // gimbal pitch offset (radians, 0 = forward, negative = down)

@@ -180,6 +180,9 @@ Color vehicle_marker_color(float roll, float fwd, float lat, float vert, float t
                            float speed_max, const theme_t *theme, int trail_mode,
                            Color drone_color);
 
+// distance from the model origin to its farthest vertex, in meters
+float vehicle_model_radius(const vehicle_t *v);
+
 // Camera distance at which the level model, seen from behind and above at pitch, is width_px
 // wide on screen. aim_up is how far above the vehicle the camera aims, as a share of the distance.
 float vehicle_chase_fit_distance(const vehicle_t *v, float px_per_m, float pitch,
