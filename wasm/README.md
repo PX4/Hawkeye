@@ -53,7 +53,7 @@ The build emits three files into `wasm/build/`:
 
 - `hawkeye.js` — JS glue code exposing the WASM module
 - `hawkeye.wasm` — the compiled binary
-- `hawkeye.data` — preloaded asset blob (once asset preloading is wired in Task #5; the skeleton stage has no `.data` file)
+- `hawkeye.data` — preloaded asset blob (models, shaders, fonts, textures, themes)
 
 ## Local smoke test
 
@@ -68,26 +68,9 @@ python3 -m http.server 8000
 Then open `http://localhost:8000/` in a browser. You should see:
 - A dark canvas
 - The log panel showing `hawkeye.js loaded` and `hawkeye_init → 0`
-- Clicking Play / Pause / dragging the seek slider should not error (no log is loaded yet in the skeleton stage)
+- Clicking Play / Pause / dragging the seek slider should not error (no log is loaded yet)
 
 Drag a `.ulg` file into the file input and the log panel should report `hawkeye_load_ulog_bytes → 0` and print the number of extracted events to the console.
-
-## Current status (Task progress)
-
-Tracked in `/Users/m/.claude/plans/velvety-dazzling-dolphin.md` plan file.
-
-- **Task #2** ULog pre-extraction — **done** (`src/wasm/ulog_extractor.*`, `wasm_replay.*`)
-- **Task #3** Interface contract — **done** (`wasm/wasm_api.h`)
-- **Task #4** Skeleton build — **in progress** (`wasm/CMakeLists.txt`, `wasm/wasm_main.c`, this README)
-- **Task #5** Asset audit — pending (needs a first successful build to measure)
-- **Task #6** Dev harness — **done** (`wasm/shell.html`)
-- **Task #7** Rendering spine wire-up — pending
-- **Task #8** ULog replay wire-up — pending
-- **Task #9** HUD wire-up — pending
-- **Task #10** Embed API polish — pending
-- **Task #11** Cross-browser smoke test — pending
-- **Task #12** Size measurements — pending
-- **Task #13** CI workflow — pending
 
 ## Size targets
 
@@ -104,4 +87,3 @@ To be recorded here after the first green build and the asset audit:
 - **Single-threaded only.** No `SharedArrayBuffer`, no pthreads. Necessary because host pages (e.g. Flight Review) cannot be required to set COOP/COEP headers.
 - **No MAVLink UDP.** The WASM build does not include `src/mavlink_receiver.c` or `src/data_source_mavlink.c`. Live telemetry is a native-only feature.
 - **WebGL2 required.** iOS Safari supports WebGL2 on iOS 15+. Older browsers will fail `hawkeye_init`.
-- **Asset preloading pending.** The skeleton stage does not yet preload models, shaders, fonts, textures, or themes. Once Task #7 (rendering spine wire-up) lands, `--preload-file` will be added to the link flags.
