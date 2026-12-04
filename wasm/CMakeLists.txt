@@ -67,17 +67,6 @@ FetchContent_MakeAvailable(raylib)
 # -----------------------------------------------------------------------------
 # Hawkeye WASM executable
 # -----------------------------------------------------------------------------
-# Skeleton stage (Task #4 of plan): wasm_main.c is a stub that initializes
-# Raylib, clears the canvas, and implements the six embed API functions as
-# no-ops. Scene / vehicle / HUD / replay wire-up happens in later tasks by
-# adding to this source list, not by rewriting the build.
-#
-# Source files included at this stage:
-#   - wasm/wasm_main.c                      (entry point, stub API impl)
-#   - src/wasm/ulog_timeline.c              (flat-array event container)
-#   - src/wasm/ulog_extractor.c             (ULog walker + pre-scan)
-#   - src/wasm/wasm_replay.c                (cursor-based playback)
-
 add_executable(hawkeye
     ${CMAKE_CURRENT_SOURCE_DIR}/wasm_main.c
     ${CMAKE_CURRENT_SOURCE_DIR}/wasm_dialog.c
