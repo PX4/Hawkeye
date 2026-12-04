@@ -375,9 +375,11 @@ static void tac_draw_radar(const hud_t *h, const vehicle_t *vehicles,
 
     if (ortho) {
         BeginScissorMode((int)px, (int)py, (int)ps, (int)ps);
-        Vector3 center = vehicles[selected].position;
+        Vector3 center = ortho->cameras[0].target;
         float span = ortho->ortho_span;
         float grid_scale = ps / span;
+        // the radar center sits a quarter panel above the bottom edge, the group has to fit in that
+        if (ortho->group_r * 1.15f * grid_scale > ps * 0.25f) grid_scale = ps * 0.25f / (ortho->group_r * 1.15f);
 
         float spacing = 10.0f;
         if (span > 200.0f) spacing = 50.0f;
@@ -388,7 +390,7 @@ static void tac_draw_radar(const hud_t *h, const vehicle_t *vehicles,
         grid_minor.a = (unsigned char)(grid_minor.a * 0.5f);
         Color grid_major = theme->ortho_grid_major;
         grid_major.a = (unsigned char)(grid_major.a * 0.5f);
-        float ext = span * 0.8f;
+        float ext = ps * 0.8f / grid_scale;
         float sx_start = floorf((center.x - ext) / spacing) * spacing;
         float sz_start = floorf((center.z - ext) / spacing) * spacing;
 
@@ -533,7 +535,9 @@ static void tac_draw_radar(const hud_t *h, const vehicle_t *vehicles,
                     float bx_c = ccx + dx_p * dot_scale;
                     float by_c = ccy + dz_p * dot_scale;
                     Color lc = {vb->color.r, vb->color.g, vb->color.b, 200};
-                    DrawLineEx((Vector2){ccx, ccy}, (Vector2){bx_c, by_c}, 2.0f, lc);
+                    DrawLineEx((Vector2){ccx + (vehicles[selected].position.x - self_pos.x) * dot_scale,
+                                         ccy + (vehicles[selected].position.z - self_pos.z) * dot_scale},
+                               (Vector2){bx_c, by_c}, 2.0f, lc);
                 }
             }
         }

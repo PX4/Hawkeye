@@ -123,4 +123,37 @@ static inline void cycle_ortho_views(bool tactical, bool *visible, bool *radar_h
     }
 }
 
+/* Floors a view size at fit and keeps the size the user set in *base.
+ * cur is the live value, *last is what the previous call returned. */
+static inline float fit_floor(float cur, float *base, float *last, float fit)
+{
+    /* a zoom in against the floor leaves the user's size alone */
+    if (cur != *last && !(cur < *last && *base < *last)) *base = cur;
+    *last = *base > fit ? *base : fit;
+    return *last;
+}
+
+/* Camera distance at which every member of a group is on screen, inside width_px by height_px.
+ * Each member is a sphere of radius r at off from the point the camera orbits (x east, y up,
+ * z south). yaw and pitch are the camera's orbit angles. aim_up is how far above the orbit
+ * point the camera aims, as a share of the distance. */
+static inline float group_fit_distance(const float (*off)[3], const float *r, int n,
+                                       float yaw, float pitch, float px_per_m,
+                                       float width_px, float height_px, float aim_up)
+{
+    if (width_px <= 0.0f || height_px <= 0.0f) return 0.0f;
+    float sy = sinf(yaw), cy = cosf(yaw), sp = sinf(pitch), cp = cosf(pitch);
+    float kw = 2.0f * px_per_m / width_px, kh = 2.0f * px_per_m / height_px;
+    float depth = 0.0f;
+    for (int i = 0; i < n; i++) {
+        float x = off[i][0] * cy - off[i][2] * sy;   /* to the camera's right */
+        float z = off[i][0] * sy + off[i][2] * cy;   /* toward the camera, level */
+        float y = off[i][1];
+        float side = (fabsf(x) + r[i]) * kw, tall = (fabsf(y * cp - z * sp) + r[i]) * kh;
+        float need = y * sp + z * cp + r[i] + (side > tall ? side : tall);
+        if (need > depth) depth = need;
+    }
+    return depth / (1.0f + aim_up * sp);
+}
+
 #endif /* UI_LOGIC_H */

@@ -860,6 +860,19 @@ static Matrix vehicle_base_rot(const vehicle_t *v) {
         MatrixRotateY(v->yaw_offset_deg * DEG2RAD));
 }
 
+float vehicle_model_radius(const vehicle_t *v) {
+    float r2 = 0.0f;
+    for (int i = 0; i < v->model.meshCount; i++) {
+        const Mesh *mesh = &v->model.meshes[i];
+        for (int j = 0; mesh->vertices && j < mesh->vertexCount; j++) {
+            const float *p = &mesh->vertices[j * 3];
+            float d = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
+            if (d > r2) r2 = d;
+        }
+    }
+    return sqrtf(r2) * v->model_scale;
+}
+
 float vehicle_chase_fit_distance(const vehicle_t *v, float px_per_m, float pitch,
                                  float aim_up, float width_px) {
     if (width_px <= 0.0f) return 0.0f;

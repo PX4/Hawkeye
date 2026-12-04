@@ -258,6 +258,7 @@ void scene_init(scene_t *s) {
     s->chase_yaw = 0.0f;
     s->chase_pitch = 0.4f;  // ~23° above horizontal
     s->chase_time_scale = 1.0f;
+    s->chase_group_max = 0.0f;
     s->chase_lock_heading = false;
     s->chase_heading = 0.0f;
     s->chase_have_prev = false;
@@ -768,9 +769,12 @@ void scene_handle_input(scene_t *s) {
                 // Follow and Chase zoom by distance and FOV together for a natural feel
                 // finer steps up close, where small models sit in the tactical HUD
                 float before = s->chase_distance;
-                s->chase_distance -= wheel * fminf(0.5f, s->chase_distance * 0.15f);
+                // past the normal range, where a framed group can put the camera, the step grows with distance
+                float step = before > CHASE_DIST_MAX ? before * 0.05f : fminf(0.5f, before * 0.15f);
+                float far = fmaxf(CHASE_DIST_MAX, s->chase_group_max);
+                s->chase_distance -= wheel * step;
                 if (s->chase_distance < CHASE_DIST_MIN) s->chase_distance = CHASE_DIST_MIN;
-                if (s->chase_distance > CHASE_DIST_MAX) s->chase_distance = CHASE_DIST_MAX;
+                if (s->chase_distance > far) s->chase_distance = far;
                 // FOV widens as distance increases, narrows as it decreases, 40° over the range
                 // both ends held to the zoom range, so a distance set from outside it does not swing the lens
                 float t0 = Clamp(before - 1.5f, 0.0f, CHASE_DIST_MAX - 1.5f);

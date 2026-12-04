@@ -216,6 +216,35 @@ static void test_camera_looking_along_x(void)
 
 /* ── main ─────────────────────────────────────────────────────────────────── */
 
+static void test_fit_floor(void)
+{
+    float base = 0, last = 0;
+    assert(fit_floor(60, &base, &last, 0) == 60);    /* no group, the user's size */
+    assert(fit_floor(60, &base, &last, 200) == 200); /* group raises it */
+    assert(fit_floor(190, &base, &last, 200) == 200 && base == 60); /* zoom in is held at the fit */
+    assert(fit_floor(250, &base, &last, 200) == 250); /* zoom out wins */
+    assert(fit_floor(250, &base, &last, 0) == 250);
+    base = 60; last = 200;
+    assert(fit_floor(200, &base, &last, 0) == 60);   /* group gone, back to the user's size */
+    printf("  PASS fit_floor\n");
+}
+
+static void test_group_fit_distance(void)
+{
+    /* 100 px per meter at one meter, a 1000 px wide and 500 px tall fit, level camera */
+    float two[2][3] = { { -5, 0, 0 }, { 5, 0, 0 } }, r0[2] = { 0, 0 }, r1[2] = { 1, 1 };
+    /* 10 m apart sideways fills 1000 px at 1 m of distance per 100 px, so 1 m */
+    assert(fabsf(group_fit_distance(two, r0, 2, 0, 0, 100, 1000, 500, 0) - 1.0f) < 1e-4f);
+    /* a 1 m radius adds 1 m each side and 1 m toward the camera */
+    assert(fabsf(group_fit_distance(two, r1, 2, 0, 0, 100, 1000, 500, 0) - (6 * 0.2f + 1)) < 1e-4f);
+    /* turned a quarter, the pair is in line with the camera and only the near one sets the distance */
+    assert(fabsf(group_fit_distance(two, r0, 2, 1.5707963f, 0, 100, 1000, 500, 0) - 5.0f) < 1e-3f);
+    /* stacked 10 m apart, the height binds */
+    float tall[2][3] = { { 0, -5, 0 }, { 0, 5, 0 } };
+    assert(fabsf(group_fit_distance(tall, r0, 2, 0, 0, 100, 1000, 500, 0) - 2.0f) < 1e-4f);
+    printf("  PASS group_fit_distance\n");
+}
+
 int main(void)
 {
     printf("apply_vehicle_selection:\n");
@@ -234,6 +263,12 @@ int main(void)
     test_drone_below();
     test_direction_is_normalised();
     test_camera_looking_along_x();
+
+    printf("fit_floor:\n");
+    test_fit_floor();
+
+    printf("group_fit_distance:\n");
+    test_group_fit_distance();
 
     printf("All ui_logic tests passed.\n");
     return 0;
