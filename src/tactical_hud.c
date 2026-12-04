@@ -519,8 +519,31 @@ static void tac_draw_radar(const hud_t *h, const vehicle_t *vehicles,
                 }
             }
 
+            // Formation surface
+            int form_idx[FORMATION_MAX];
+            int form_n = corr_mode == 3 ? vehicle_formation_gather(vehicles, vehicle_count, selected,
+                                                                   h->pinned, h->pinned_count, form_idx) : 0;
+            if (form_n > 0) {
+                Vector3 pts[FORMATION_MAX];
+                Color cols[FORMATION_MAX];
+                for (int k = 0; k < form_n; k++) {
+                    const vehicle_t *v = &vehicles[form_idx[k]];
+                    pts[k] = (Vector3){ ccx + (v->position.x - self_pos.x) * dot_scale,
+                                        ccy + (v->position.z - self_pos.z) * dot_scale, 0 };
+                    cols[k] = vehicle_formation_color(v, theme);
+                    cols[k].a = 90;
+                }
+                vehicle_draw_formation_fill(pts, cols, form_n);
+                for (int k = 0; k < form_n; k++) {
+                    int j = (k + 1) % form_n;
+                    vehicle_draw_fade_line_2d((Vector2){pts[k].x, pts[k].y}, (Vector2){pts[j].x, pts[j].y}, 2.0f,
+                                              (Color){cols[k].r, cols[k].g, cols[k].b, 200},
+                                              (Color){cols[j].r, cols[j].g, cols[j].b, 200});
+                }
+            }
+
             // Correlation overlays
-            if (corr_mode > 0 && h->pinned_count > 0) {
+            if (corr_mode > 0 && corr_mode != 3 && h->pinned_count > 0) {
                 for (int p = 0; p < h->pinned_count; p++) {
                     int pidx = h->pinned[p];
                     if (pidx < 0 || pidx >= vehicle_count || !vehicles[pidx].active || pidx == selected) continue;

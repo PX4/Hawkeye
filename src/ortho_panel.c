@@ -216,6 +216,9 @@ void ortho_panel_render(ortho_panel_t *op, const vehicle_t *vehicles,
                     }
                 }
 
+                if (corr_mode == 3)
+                    vehicle_draw_formation(vehicles, vehicle_count, selected, pinned, pinned_count, theme);
+
                 // Correlation curtain stays in 3D (exception — ruled surface needs depth)
                 if (corr_mode == 2 && pinned_count > 0) {
                     for (int p = 0; p < pinned_count; p++) {
@@ -455,6 +458,18 @@ void ortho_panel_draw(const ortho_panel_t *op, int screen_h, int hud_bar_h,
             }
         }
 
+        // formation outline, as on the radar
+        if (corr_mode == 3) {
+            Vector3 fp[FORMATION_MAX]; Color fc[FORMATION_MAX];
+            int fn = vehicle_formation_outline(vehicles, vehicle_count, selected, pinned, pinned_count, theme, fp, fc);
+            for (int k = 0; k < fn; k++) {
+                int j = (k + 1) % fn;
+                vehicle_draw_fade_line_2d(world_to_panel(fp[k], center, op->ortho_span, x, y, (float)ps, i),
+                                          world_to_panel(fp[j], center, op->ortho_span, x, y, (float)ps, i),
+                                          2.0f, fc[k], fc[j]);
+            }
+        }
+
         // 2D correlation line (corr_mode == 1 only; curtain stays in 3D via render)
         if (corr_mode == 1 && pinned_count > 0) {
             for (int p = 0; p < pinned_count; p++) {
@@ -591,6 +606,17 @@ void ortho_panel_draw_single(const ortho_panel_t *op, int view_index,
         }
     }
 
+    if (corr_mode == 3) {
+        Vector3 fp[FORMATION_MAX]; Color fc[FORMATION_MAX];
+        int fn = vehicle_formation_outline(vehicles, vehicle_count, selected, pinned, pinned_count, theme, fp, fc);
+        for (int k = 0; k < fn; k++) {
+            int j = (k + 1) % fn;
+            vehicle_draw_fade_line_2d(world_to_panel(fp[k], center, op->ortho_span, x, y, (float)ps, i),
+                                      world_to_panel(fp[j], center, op->ortho_span, x, y, (float)ps, i),
+                                      2.0f, fc[k], fc[j]);
+        }
+    }
+
     if (corr_mode == 1 && pinned_count > 0) {
         for (int p = 0; p < pinned_count; p++) {
             int pidx = pinned[p];
@@ -679,6 +705,18 @@ void ortho_draw_fullscreen_2d(const scene_t *s, const vehicle_t *vehicles,
         if (vehicles[i].active || vehicle_count == 1) {
             draw_trail_2d_impl(&vehicles[i], s->theme, trail_mode,
                                project_fullscreen, &trail_ctx);
+        }
+    }
+
+    // formation outline, as on the radar
+    if (corr_mode == 3) {
+        Vector3 fp[FORMATION_MAX]; Color fc[FORMATION_MAX];
+        int fn = vehicle_formation_outline(vehicles, vehicle_count, selected, pinned, pinned_count, s->theme, fp, fc);
+        for (int k = 0; k < fn; k++) {
+            int j = (k + 1) % fn;
+            vehicle_draw_fade_line_2d(world_to_screen_ortho(fp[k], center, span, screen_w, screen_h, ortho_mode),
+                                      world_to_screen_ortho(fp[j], center, span, screen_w, screen_h, ortho_mode),
+                                      2.0f, fc[k], fc[j]);
         }
     }
 
