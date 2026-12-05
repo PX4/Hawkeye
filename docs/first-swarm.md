@@ -31,7 +31,7 @@ Formation isn't in this list because it wouldn't produce a sensible view when co
 During playback, try:
 
 - `T` cycles trail rendering modes
-- `Shift+T` cycles correlation overlays (line, curtain)
+- `Shift+T` cycles correlation overlays (line, curtain, formation)
 - `A` toggles takeoff alignment (synchronize all drones to their detected takeoff moments)
 - `Shift+1` through `Shift+9` pins a secondary drone to the HUD sidebar for correlation statistics
 - `P` cycles the view mode (Formation / Ghost / Grid Offset / Narrow Grid), with Formation skipped if conflicts were detected at load time

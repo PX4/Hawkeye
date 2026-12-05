@@ -446,7 +446,7 @@ int main(int argc, char *argv[]) {
     bool show_ground_track = false;  // ground projection off by default
     bool classic_colors = false;     // K key: toggle classic (red/blue) vs modern (yellow/purple)
     bool show_edge_indicators = true; // Ctrl+L: screen edge drone indicators
-    int corr_mode = 0;               // Shift+T: 0=off, 1=ribbon, 2=line
+    int corr_mode = 0;               // Shift+T: 0=off, 1=line, 2=curtain, 3=formation
     Vector3 frame_off = {0};         // eased offset from the selected drone to the group center
     float frame_r = 0.0f;            // eased group radius, model sizes included
     float frame_d = 0.0f;            // eased camera distance that fits the group
@@ -867,12 +867,20 @@ int main(int argc, char *argv[]) {
             }
         }
 
-        // Shift+T: cycle correlation overlay (off → ribbon → line → off)
+        // formation needs three drones, so it ends when the pins fall below two
+        if (corr_mode == 3 && hud.pinned_count < 2) {
+            corr_mode = 0;
+            hud_toast(&hud, "Correlation Off", 2.0f);
+        }
+        // Shift+T: cycle correlation overlay (off → line → curtain → formation → off)
         if (IsKeyPressed(KEY_T) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))
             && is_replay && num_replay_files > 1) {
-            corr_mode = (corr_mode + 1) % 3;
+            corr_mode = (corr_mode + 1) % 4;
+            // formation needs three drones
+            if (corr_mode == 3 && hud.pinned_count < 2) corr_mode = 0;
             if (corr_mode == 2) vehicle_curtain_start(vehicles[selected].current_time);
-            const char *names[] = { "Correlation Off", "Correlation Line", "Correlation Curtain" };
+            const char *names[] = { "Correlation Off", "Correlation Line", "Correlation Curtain",
+                                    "Correlation Formation" };
             hud_toast(&hud, names[corr_mode], 2.0f);
         }
         // Cycle trail mode: off → trail → speed ribbon
@@ -1392,6 +1400,9 @@ int main(int argc, char *argv[]) {
                 // Correlation overlay: line (mode 1) or curtain (mode 2)
                 // In fullscreen ortho, skip corr_mode==1 (line) — drawn in 2D instead.
                 // Curtain (corr_mode==2) always stays in 3D.
+                if (corr_mode == 3)
+                    vehicle_draw_formation(vehicles, vehicle_count, selected, hud.pinned, hud.pinned_count,
+                                           scene.theme);
                 if (corr_mode > 0 && hud.pinned_count > 0) {
                     for (int p = 0; p < hud.pinned_count; p++) {
                         int pidx = hud.pinned[p];

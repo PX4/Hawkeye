@@ -208,6 +208,31 @@ void vehicle_curtain_start(float t);
 void vehicle_draw_correlation_line(
     const vehicle_t *va, const vehicle_t *vb);
 
+#define FORMATION_MAX 16
+
+// Indices of the selected and pinned vehicles, ordered around their center.
+// Returns the count, or 0 when fewer than three are active.
+int vehicle_formation_gather(const vehicle_t *vehicles, int vehicle_count, int selected,
+                             const int *pinned, int pinned_count, int idx[FORMATION_MAX]);
+
+// Filled fan from the center of the points to each neighboring pair, one color per point.
+void vehicle_draw_formation_fill(const Vector3 *pts, const Color *cols, int n);
+
+// Formation surface over the selected and pinned vehicles at their current positions.
+void vehicle_draw_formation(const vehicle_t *vehicles, int vehicle_count, int selected,
+                            const int *pinned, int pinned_count, const theme_t *theme);
+
+// Formation corner color for a vehicle. Follows the trail mode, ID color when trails are off.
+Color vehicle_formation_color(const vehicle_t *v, const theme_t *theme);
+
+// a 2D line whose color runs from ca at a to cb at b
+void vehicle_draw_fade_line_2d(Vector2 a, Vector2 b, float thick, Color ca, Color cb);
+
+// formation corners in order with their edge colors, for a 2D outline. Returns 0 below three drones
+int vehicle_formation_outline(const vehicle_t *vehicles, int vehicle_count, int selected,
+                              const int *pinned, int pinned_count, const theme_t *theme,
+                              Vector3 pts[FORMATION_MAX], Color cols[FORMATION_MAX]);
+
 // Unload model resources.
 void vehicle_cleanup(vehicle_t *v);
 

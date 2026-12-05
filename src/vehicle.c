@@ -1609,8 +1609,22 @@ void vehicle_draw_correlation_curtain_2d(
     curtain_draw(va, vb, theme, (Vector3){0}, xf);
 }
 
+static void draw_fade_line(const vehicle_t *va, const vehicle_t *vb, Color ca, Color cb);
+
 void vehicle_draw_correlation_line(
     const vehicle_t *va, const vehicle_t *vb) {
+    draw_fade_line(va, vb, va->color, vb->color);
+}
+
+Color vehicle_formation_color(const vehicle_t *v, const theme_t *theme) {
+    // trails off draws ID colors
+    return vehicle_marker_color(v->roll_deg, v->forward_speed, v->lateral_speed, v->vertical_speed,
+                                v->yaw_rate_deg, sqrtf(v->ground_speed * v->ground_speed +
+                                                       v->vertical_speed * v->vertical_speed),
+                                v->trail_speed_max, theme, s_curtain_mode == 0 ? 3 : s_curtain_mode, v->color);
+}
+
+static void draw_fade_line(const vehicle_t *va, const vehicle_t *vb, Color ca, Color cb) {
     // Offset to model center of mass (model origin is at bottom)
     float off_a = va->model_scale * 0.15f;
     float off_b = vb->model_scale * 0.15f;
@@ -1642,8 +1656,6 @@ void vehicle_draw_correlation_line(
                        dir.z*perp1.x - dir.x*perp1.z,
                        dir.x*perp1.y - dir.y*perp1.x };
 
-    Color ca = va->color;
-    Color cb = vb->color;
     unsigned char alpha_a = (unsigned char)(220 * va->ghost_alpha);
     unsigned char alpha_b = (unsigned char)(220 * vb->ghost_alpha);
     float radius = 0.04f;
@@ -1703,6 +1715,134 @@ void vehicle_draw_correlation_line(
         }
     }
     rlEnd();
+}
+
+#define FORMATION_SWAP_M 1.5f   // m a new ring has to be shorter by before it replaces the last one
+
+int vehicle_formation_gather(const vehicle_t *vehicles, int vehicle_count, int selected,
+                             const int *pinned, int pinned_count, int idx[FORMATION_MAX]) {
+    int n = 0;
+    idx[n++] = selected;
+    for (int p = 0; p < pinned_count && n < FORMATION_MAX; p++) {
+        int i = pinned[p];
+        if (i >= 0 && i < vehicle_count && i != selected && vehicles[i].active) idx[n++] = i;
+    }
+    if (n < 3) return 0;
+
+    // the ring runs through neighbors, as the shortest closed path found by reversing stretches
+    // of it. It starts from the last ring and only changes when that shortens it by more than the margin
+    static int last_idx[FORMATION_MAX], last_n = 0;
+    bool same = last_n == n;
+    for (int k = 0; same && k < n; k++) {
+        bool found = false;
+        for (int m = 0; m < n; m++) found |= last_idx[m] == idx[k];
+        same = found;
+    }
+    float margin = FORMATION_SWAP_M;
+    if (same) {
+        memcpy(idx, last_idx, sizeof(int) * n);
+    } else {
+        // a new group starts from the selected drone and walks to the nearest one not yet used
+        for (int k = 1; k < n; k++) {
+            int best = k;
+            for (int m = k + 1; m < n; m++)
+                if (Vector3Distance(vehicles[idx[k - 1]].position, vehicles[idx[m]].position) <
+                    Vector3Distance(vehicles[idx[k - 1]].position, vehicles[idx[best]].position)) best = m;
+            int t = idx[k]; idx[k] = idx[best]; idx[best] = t;
+        }
+        margin = 0.0f;
+    }
+#define FORMATION_D(a, b) Vector3Distance(vehicles[idx[a]].position, vehicles[idx[b]].position)
+    for (int pass = 0; pass < 20; pass++) {
+        float gain = margin;
+        int bi = -1, bj = -1;
+        for (int a = 0; a < n - 1; a++) {
+            for (int b = a + 2; b < n; b++) {
+                if (a == 0 && b == n - 1) continue;
+                float g = FORMATION_D(a, a + 1) + FORMATION_D(b, (b + 1) % n) - FORMATION_D(a, b) - FORMATION_D(a + 1, (b + 1) % n);
+                if (g > gain) { gain = g; bi = a; bj = b; }
+            }
+        }
+        if (bi < 0) break;
+        for (int a = bi + 1, b = bj; a < b; a++, b--) { int t = idx[a]; idx[a] = idx[b]; idx[b] = t; }
+    }
+#undef FORMATION_D
+    memcpy(last_idx, idx, sizeof(int) * n);
+    last_n = n;
+    return n;
+}
+
+void vehicle_draw_formation_fill(const Vector3 *pts, const Color *cols, int n) {
+    Vector3 c = {0};
+    float cr = 0, cg = 0, cb = 0, ca = 0;
+    for (int k = 0; k < n; k++) {
+        c = Vector3Add(c, Vector3Scale(pts[k], 1.0f / n));
+        cr += cols[k].r; cg += cols[k].g; cb += cols[k].b; ca += cols[k].a;
+    }
+    Color cc = { (unsigned char)(cr / n), (unsigned char)(cg / n), (unsigned char)(cb / n), (unsigned char)(ca / n) };
+
+    rlBegin(RL_TRIANGLES);
+    for (int k = 0; k < n; k++) {
+        int j = (k + 1) % n;
+        // both windings, the surface shows from either side
+        const Vector3 tri[6] = { c, pts[k], pts[j], c, pts[j], pts[k] };
+        const Color col[6] = { cc, cols[k], cols[j], cc, cols[j], cols[k] };
+        for (int v = 0; v < 6; v++) {
+            rlColor4ub(col[v].r, col[v].g, col[v].b, col[v].a);
+            rlVertex3f(tri[v].x, tri[v].y, tri[v].z);
+        }
+    }
+    rlEnd();
+}
+
+void vehicle_draw_fade_line_2d(Vector2 a, Vector2 b, float thick, Color ca, Color cb) {
+    Vector2 d = Vector2Subtract(b, a);
+    float len = Vector2Length(d);
+    if (len < 0.001f) return;
+    Vector2 n = { -d.y / len * thick * 0.5f, d.x / len * thick * 0.5f };
+    const Vector2 q[4] = { Vector2Add(a, n), Vector2Subtract(a, n), Vector2Subtract(b, n), Vector2Add(b, n) };
+    const Color c[4] = { ca, ca, cb, cb };
+    // both windings, so it shows whichever way the line runs
+    static const int order[12] = { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 };
+    rlBegin(RL_TRIANGLES);
+    for (int i = 0; i < 12; i++) {
+        rlColor4ub(c[order[i]].r, c[order[i]].g, c[order[i]].b, c[order[i]].a);
+        rlVertex2f(q[order[i]].x, q[order[i]].y);
+    }
+    rlEnd();
+}
+
+int vehicle_formation_outline(const vehicle_t *vehicles, int vehicle_count, int selected,
+                              const int *pinned, int pinned_count, const theme_t *theme,
+                              Vector3 pts[FORMATION_MAX], Color cols[FORMATION_MAX]) {
+    int idx[FORMATION_MAX];
+    int n = vehicle_formation_gather(vehicles, vehicle_count, selected, pinned, pinned_count, idx);
+    for (int k = 0; k < n; k++) {
+        const vehicle_t *v = &vehicles[idx[k]];
+        pts[k] = (Vector3){ v->position.x, v->position.y + v->model_scale * 0.15f, v->position.z };
+        cols[k] = vehicle_formation_color(v, theme);
+        cols[k].a = 200;
+    }
+    return n;
+}
+
+void vehicle_draw_formation(const vehicle_t *vehicles, int vehicle_count, int selected,
+                            const int *pinned, int pinned_count, const theme_t *theme) {
+    int idx[FORMATION_MAX];
+    int n = vehicle_formation_gather(vehicles, vehicle_count, selected, pinned, pinned_count, idx);
+    if (n == 0) return;
+
+    Vector3 pts[FORMATION_MAX];
+    Color cols[FORMATION_MAX], edge[FORMATION_MAX];
+    for (int k = 0; k < n; k++) {
+        const vehicle_t *v = &vehicles[idx[k]];
+        pts[k] = (Vector3){ v->position.x, v->position.y + v->model_scale * 0.15f, v->position.z };
+        edge[k] = cols[k] = vehicle_formation_color(v, theme);
+        cols[k].a = (unsigned char)(90 * v->ghost_alpha);
+    }
+    vehicle_draw_formation_fill(pts, cols, n);
+    for (int k = 0; k < n; k++)
+        draw_fade_line(&vehicles[idx[k]], &vehicles[idx[(k + 1) % n]], edge[k], edge[(k + 1) % n]);
 }
 
 void vehicle_cleanup(vehicle_t *v) {

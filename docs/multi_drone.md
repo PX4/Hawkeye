@@ -170,8 +170,9 @@ Press `Shift+T` to cycle 3D correlation overlays between the selected and pinned
 | Off     | No overlay                                                              |
 | Line    | Direct 3D line between the two drones' current positions                |
 | Curtain | Semi-transparent ruled surface spanning the two drones' trail histories |
+| Formation | Semi-transparent surface with the selected and pinned drones as its corners, colored by drone. Needs two or more pinned drones |
 
-Both overlays are diegetic; they render inside the 3D scene alongside the trails.
+The overlays are diegetic. They render inside the 3D scene alongside the trails.
 See [Correlation Overlays](world_indicators.md#correlation-overlays) for the full visual explanation.
 
 For multi-drone scenes where you want to visually track which drone is which (regardless of correlation), use **trail mode 3 (drone color)**.

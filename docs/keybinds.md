@@ -11,7 +11,7 @@ The same information is listed below for offline reference.
 | `V`             | Cycle theme (Grid / Rez / Snow, or custom `.mvt` files)            |
 | `H`             | Cycle HUD mode (Console / Tactical / Off)                          |
 | `T`             | Cycle trail mode (off / directional / speed ribbon / drone color)  |
-| `Shift+T`       | Cycle correlation overlay (off / line / curtain)                   |
+| `Shift+T`       | Cycle correlation overlay (off / line / curtain / formation)                   |
 | `G`             | Toggle ground track projection                                     |
 | `F`             | Toggle terrain texture                                             |
 | `K`             | Toggle classic (red/blue) / modern (yellow/purple) arm colors      |
