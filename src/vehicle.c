@@ -1489,6 +1489,7 @@ static Vector3 trail_sample_at_time(const vehicle_t *v, int start, float t, int 
                     p0.z + (p1.z - p0.z) * f };
 }
 
+#define CURTAIN_SEEK_BACK_S 0.5f   // s past the newest trail point before a curtain start counts as a seek back
 static float s_curtain_t0 = 0.0f;
 void vehicle_curtain_start(float t) { s_curtain_t0 = t; }
 
@@ -1576,7 +1577,8 @@ static void curtain_draw(const vehicle_t *va, const vehicle_t *vb,
     float b_hi = vb->trail_time[(start_b + vb->trail_count - 1) % vb->trail_capacity];
     float t_lo = (a_lo > b_lo) ? a_lo : b_lo;
     float t_hi = (a_hi < b_hi) ? a_hi : b_hi;
-    if (s_curtain_t0 > t_hi) s_curtain_t0 = t_lo;   // seek back: restart at the trail start
+    // a start this far past the newest trail point is a seek back, restart at the trail start
+    if (s_curtain_t0 > t_hi + CURTAIN_SEEK_BACK_S) s_curtain_t0 = t_lo;
     if (s_curtain_t0 > t_lo) t_lo = s_curtain_t0;
     float span = t_hi - t_lo;
     if (span < 0.001f) return;
