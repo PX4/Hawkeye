@@ -84,6 +84,7 @@ typedef struct {
     Camera3D persp_camera;   // perspective camera held while an ortho view is up
     bool in_ortho;
     const theme_t *theme;    // active color theme (set from view_mode)
+    bool terrain_active;     // an elevation model replaces the flat ground
 } scene_t;
 
 // Initialize scene (ground plane, sky, camera, lighting).
