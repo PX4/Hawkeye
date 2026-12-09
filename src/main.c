@@ -416,6 +416,8 @@ int main(int argc, char *argv[]) {
     hud_init(&hud);
     hud.is_replay = is_replay;
 
+    int missing_reported = 0;  // asset_missing_count() already shown in the HUD
+
     debug_panel_t dbg_panel;
     debug_panel_init(&dbg_panel);
 
@@ -1561,6 +1563,27 @@ int main(int argc, char *argv[]) {
                 marker_input_draw(&marker_input, hud.font_label, hud.font_value,
                                   scene.theme, GetScreenWidth(), GetScreenHeight());
             }
+
+            // Missing shaders/fonts/models don't fail loudly: raylib falls back to a
+            // white ground plane and its pixel font. Say so on screen instead.
+            // Checked every frame since some assets load lazily.
+            if (asset_missing_count() != missing_reported) {
+                missing_reported = asset_missing_count();
+                char list[256] = "";
+                for (int i = 0; i < missing_reported && i < 3; i++)
+                    snprintf(list + strlen(list), sizeof(list) - strlen(list),
+                             "%s%s", i ? ", " : "", asset_missing(i));
+                char more[24] = "";
+                if (missing_reported > 3) snprintf(more, sizeof(more), " (+%d more)", missing_reported - 3);
+                const char *detail = TextFormat(
+                    "Missing: %s%s\n"
+                    "Working directory: %s\n"
+                    "Also looked next to the executable. Rebuild or reinstall Hawkeye.",
+                    list, more, GetWorkingDirectory());
+                fprintf(stderr, "Error: Hawkeye assets not found.\n%s\n", detail);
+                hud_set_error(&hud, "Hawkeye assets not found - rendering will be broken", detail);
+            }
+            hud_draw_error(&hud, GetScreenWidth(), GetScreenHeight());
 
         EndDrawing();
     }
