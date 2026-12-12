@@ -68,8 +68,10 @@ FetchContent_MakeAvailable(raylib)
 # settings are last-wins and a dependency's interface options follow the target's own,
 # so it would replace ours below and drop cwrap and HEAPU8, which shell.html needs.
 get_target_property(_raylib_link_opts raylib INTERFACE_LINK_OPTIONS)
-list(FILTER _raylib_link_opts EXCLUDE REGEX "EXPORTED_RUNTIME_METHODS")
-set_target_properties(raylib PROPERTIES INTERFACE_LINK_OPTIONS "${_raylib_link_opts}")
+if(_raylib_link_opts)
+    list(FILTER _raylib_link_opts EXCLUDE REGEX "EXPORTED_RUNTIME_METHODS")
+    set_target_properties(raylib PROPERTIES INTERFACE_LINK_OPTIONS "${_raylib_link_opts}")
+endif()
 
 # -----------------------------------------------------------------------------
 # Hawkeye WASM executable
