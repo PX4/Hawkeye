@@ -9,6 +9,13 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+// Kotlin 2.5 defaults jvmTarget to the toolchain JDK (21); keep it in step with Java.
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
     compileOnly(libs.android.gradle.plugin)
     compileOnly(libs.kotlin.gradle.plugin)

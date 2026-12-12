@@ -30,7 +30,7 @@ class AndroidReplayFileManager(
     override fun resolveDisplayName(uri: String): String {
         val parsed = Uri.parse(uri)
         if (parsed.scheme == ContentResolver.SCHEME_CONTENT) {
-            runCatching {
+            val _ = runCatching {
                 contentResolver.query(
                     parsed,
                     arrayOf(OpenableColumns.DISPLAY_NAME),
