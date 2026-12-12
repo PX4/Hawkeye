@@ -49,6 +49,21 @@ add_executable(test_live_marker test_live_marker.c)
 target_include_directories(test_live_marker PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME live_marker COMMAND test_live_marker)
 
+# MAVLink receiver over UDP loopback (no Raylib needed)
+add_executable(test_mavlink_receiver test_mavlink_receiver.c ${CMAKE_SOURCE_DIR}/src/mavlink_receiver.c)
+target_include_directories(test_mavlink_receiver PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${MAVLINK_DIR}
+    ${MAVLINK_DIR}/common
+)
+target_compile_definitions(test_mavlink_receiver PRIVATE MAVLINK_COMM_NUM_BUFFERS=16)
+if(WIN32)
+    target_link_libraries(test_mavlink_receiver PRIVATE ws2_32)
+elseif(UNIX AND NOT APPLE)
+    target_link_libraries(test_mavlink_receiver PRIVATE m)
+endif()
+add_test(NAME mavlink_receiver COMMAND test_mavlink_receiver)
+
 # OBJ model validation (catches missing texcoords that crash Raylib)
 add_executable(test_obj_models test_obj_models.c)
 target_compile_definitions(test_obj_models PRIVATE MODELS_DIR="${CMAKE_SOURCE_DIR}/models")
