@@ -10,6 +10,9 @@ Hawkeye uses the MAVLink `c_library_v2` as a submodule.
 If you forget and hit `fatal: destination path 'c_library_v2' already exists and is not an empty directory`, fix it with `git submodule update --init`.
 :::
 
+Every platform needs CMake 3.22 or newer, which raylib requires.
+Ubuntu 22.04 and later ship a new enough `cmake` package; on older releases, install CMake from [cmake.org](https://cmake.org/download/) instead.
+
 ## macOS
 
 ```sh

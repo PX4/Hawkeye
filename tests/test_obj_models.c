@@ -13,7 +13,7 @@
 #define MODELS_DIR "models"
 #endif
 
-// Raylib 5.5's OBJ loader crashes when a model has no texture coordinates.
+// Raylib's OBJ loader crashes when a model has no texture coordinates.
 // The face format "f v//vn" (skipping texcoord index) causes an out-of-bounds
 // read in tinyobj_loader_c. This only manifests in Release builds.
 //
@@ -65,7 +65,7 @@ static void check_obj(const char *path) {
             printf("       Missing texture coordinates (no 'vt' lines).\n");
         if (bare_face_line)
             printf("       Uses 'f v//vn' format at line %d (missing texcoord index).\n", bare_face_line);
-        printf("       Raylib 5.5 will segfault in Release builds.\n");
+        printf("       Raylib will segfault in Release builds.\n");
         printf("       Run: python3 scripts/fix_obj_texcoords.py %s\n\n", path);
         failures++;
         return;
