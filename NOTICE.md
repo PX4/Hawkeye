@@ -5,7 +5,7 @@ This file lists the third-party components Hawkeye builds against or ships, and 
 
 | Component                              | License                | How it is used                          |
 | -------------------------------------- | ---------------------- | --------------------------------------- |
-| raylib 5.5                             | zlib/libpng            | Fetched at build time (CMake FetchContent) |
+| raylib 6.2                             | zlib/libpng            | Fetched at build time (CMake FetchContent) |
 | MAVLink generated C library (`c_library_v2`) | MIT (generator output exception) | Git submodule at `lib/c_library_v2` |
 | Vehicle 3D models in `models/`         | BSD-3-Clause           | Derived from PX4/jMAVSim assets          |
 | JetBrains Mono, Inter                  | SIL OFL 1.1            | Bundled fonts in `fonts/`                |

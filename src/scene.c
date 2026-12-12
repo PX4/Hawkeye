@@ -245,6 +245,12 @@ float scene_px_per_m(const scene_t *s) {
 }
 
 void scene_init(scene_t *s) {
+    // raylib 6 moved the default clip planes to 0.05 / 4000 m. Keep the 0.01 / 1000 m
+    // the scene was tuned for: the grid fades out by 1200 m and the 10 km ground and
+    // trail LOD assume nothing past 1 km is drawn. Every entry point calls scene_init
+    // right after InitWindow.
+    rlSetClipPlanes(0.01, 1000.0);
+
     s->cam_mode = CAM_MODE_FOLLOW;
     theme_registry_init(&s->theme_reg);
     s->theme_index = 0;

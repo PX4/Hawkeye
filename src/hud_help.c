@@ -144,9 +144,10 @@ void hud_draw_help(Font font_value, Font font_label,
     DrawRectangleRounded(
         (Rectangle){panel_x, panel_y, panel_w, panel_h},
         0.02f, 8, (Color){10, 14, 20, 230});
+    // Negative thickness keeps the border outside the rect (raylib 6 draws it inside).
     DrawRectangleRoundedLinesEx(
         (Rectangle){panel_x, panel_y, panel_w, panel_h},
-        0.02f, 8, 1.0f, border);
+        0.02f, 8, -1.0f, border);
 
     // Title
     const char *title = "Keyboard Shortcuts";

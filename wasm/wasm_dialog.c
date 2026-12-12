@@ -72,7 +72,8 @@ int wasm_dialog_draw_and_poll(wasm_dialog_t *d, const theme_t *theme,
 
     Rectangle box = {bx, by, box_w, box_h};
     DrawRectangleRounded(box, 0.06f, 8, theme->prompt_box_bg);
-    DrawRectangleRoundedLinesEx(box, 0.06f, 8, 1.5f * s, theme->prompt_border);
+    // Negative thickness keeps the border outside the rect (raylib 6 draws it inside).
+    DrawRectangleRoundedLinesEx(box, 0.06f, 8, -1.5f * s, theme->prompt_border);
 
     float title_x = cx - title_total / 2.0f;
     DrawTextEx(font_label, d->title,

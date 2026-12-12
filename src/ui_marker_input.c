@@ -59,7 +59,8 @@ void marker_input_draw(const marker_input_t *mi, Font font_label, Font font_valu
     Rectangle box = {bx, by, box_w, box_h};
 
     DrawRectangleRounded(box, 0.06f, 8, box_bg);
-    DrawRectangleRoundedLinesEx(box, 0.06f, 8, 1.5f * s, box_border);
+    // Negative thickness keeps the border outside the rect (raylib 6 draws it inside).
+    DrawRectangleRoundedLinesEx(box, 0.06f, 8, -1.5f * s, box_border);
 
     float prompt_fs = 15 * s;
     DrawTextEx(font_label, "MARKER LABEL",
@@ -74,8 +75,9 @@ void marker_input_draw(const marker_input_t *mi, Font font_label, Font font_valu
     float field_w = box_w - 32 * s, field_h = 44 * s;
     DrawRectangleRounded((Rectangle){field_x, field_y, field_w, field_h},
                          0.08f, 6, field_bg);
+    // Negative thickness keeps the border outside the rect (raylib 6 draws it inside).
     DrawRectangleRoundedLinesEx((Rectangle){field_x, field_y, field_w, field_h},
-                         0.08f, 6, 1.0f * s, field_border);
+                         0.08f, 6, -1.0f * s, field_border);
 
     float input_fs = 20 * s;
     float text_y = field_y + (field_h - input_fs) / 2;

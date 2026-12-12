@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.22)
 project(hawkeye C)
 
 set(CMAKE_C_STANDARD 11)
@@ -31,7 +31,7 @@ if(NOT BUILD_TESTING_ONLY)
     FetchContent_Declare(
         raylib
         GIT_REPOSITORY https://github.com/raysan5/raylib.git
-        GIT_TAG        5.5
+        GIT_TAG        6.2
         GIT_SHALLOW    TRUE
     )
     set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)

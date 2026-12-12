@@ -101,7 +101,8 @@ int draw_prompt_dialog(const char *title, const char *subtitle,
 
             Rectangle box = {bx, by, box_w, box_h};
             DrawRectangleRounded(box, 0.06f, 8, theme->prompt_box_bg);
-            DrawRectangleRoundedLinesEx(box, 0.06f, 8, 1.5f * s, theme->prompt_border);
+            // Negative thickness keeps the border outside the rect (raylib 6 draws it inside).
+            DrawRectangleRoundedLinesEx(box, 0.06f, 8, -1.5f * s, theme->prompt_border);
 
             // Title + subtitle
             float title_x = cx - title_total / 2.0f;

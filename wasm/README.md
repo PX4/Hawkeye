@@ -27,7 +27,7 @@ Native source files (`src/*.c`, `src/*.h`) are untouched. The WASM build include
 ## Prerequisites
 
 - [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html) installed and `emsdk_env.sh` sourced in the current shell.
-- CMake 3.14+
+- CMake 3.22+ (raylib 6.2 requires it)
 - `python3` (for serving the local dev harness during smoke testing)
 
 Installing emsdk for the first time:

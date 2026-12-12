@@ -44,7 +44,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/_deps
-          key: ${{ runner.os }}-${{ matrix.build_type }}-deps-raylib5.5-${{ hashFiles('CMakeLists.txt') }}
+          key: ${{ runner.os }}-${{ matrix.build_type }}-deps-raylib6.2-${{ hashFiles('CMakeLists.txt') }}
 
       - name: Build
         run: make BUILD_TYPE=${{ matrix.build_type }}

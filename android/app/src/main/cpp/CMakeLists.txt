@@ -5,12 +5,12 @@ project(hawkeye C)
 set(PLATFORM "Android" CACHE STRING "" FORCE)
 set(GRAPHICS "GRAPHICS_API_OPENGL_ES3" CACHE STRING "" FORCE)
 
-# Fetch Raylib 5.5 — same version as the desktop project
+# Fetch raylib 6.2, the same version as the desktop and web builds
 include(FetchContent)
 FetchContent_Declare(
     raylib
     GIT_REPOSITORY https://github.com/raysan5/raylib.git
-    GIT_TAG        5.5
+    GIT_TAG        6.2
     GIT_SHALLOW    TRUE
 )
 FetchContent_MakeAvailable(raylib)

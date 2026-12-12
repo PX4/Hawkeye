@@ -213,7 +213,13 @@ int main(int argc, char *argv[]) {
     asset_path_init();
 
     // Init Raylib
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
+    unsigned int window_flags = FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE;
+#ifdef __APPLE__
+    // raylib 6 turns off GLFW's Retina framebuffer unless HIGHDPI is set; raylib 5.5
+    // left it on by default. Without this the macOS app renders at 1x.
+    window_flags |= FLAG_WINDOW_HIGHDPI;
+#endif
+    SetConfigFlags(window_flags);
     InitWindow(win_w, win_h, "Hawkeye");
     SetExitKey(KEY_NULL);  // Esc does not quit
     SetTargetFPS(60);
