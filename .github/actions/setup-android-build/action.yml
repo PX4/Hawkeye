@@ -23,15 +23,17 @@ runs:
         java-version: '21'
         distribution: 'temurin'
 
-    - name: Install NDK and CMake
+    - name: Install SDK platform, NDK and CMake
       shell: bash
       run: |
         # A composite action's `shell: bash` runs with -o pipefail, unlike a workflow
         # run step. sdkmanager stops reading once the licenses are accepted, which kills
         # `yes` with SIGPIPE and would fail the pipeline on 141. Only sdkmanager's own
-        # exit status is meaningful here, and -e still catches that.
+        # exit status is meaningful here, and -e still catches that. The platform must
+        # match PROJECT_COMPILE_SDK(_MINOR) in AndroidCommon.kt.
         set +o pipefail
         yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager \
+          "platforms;android-37.2" \
           "ndk;30.0.14904198" \
           "cmake;3.22.1"
 
@@ -41,7 +43,7 @@ runs:
         path: |
           ~/.gradle/caches
           ~/.gradle/wrapper
-        key: gradle-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
+        key: gradle-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties', 'android/gradle/libs.versions.toml') }}
         restore-keys: gradle-
 
     # Everything that can move AGP's native config hash has to be in this key. That is
