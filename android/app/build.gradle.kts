@@ -44,12 +44,12 @@ android {
     // plugin (build-logic AndroidCommon.kt), which every module shares. Setting them here
     // too would silently win over it and let :app drift from the libraries it links.
 
-    ndkVersion = "30.0.14904198"
+    ndkVersion = "30.0.16248370"
 
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
+            version = "4.1.2"
         }
     }
 
