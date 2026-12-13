@@ -43,6 +43,7 @@ This enables AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=addres
 | `test_obj_models.c`     | Wavefront OBJ loader, texcoord validation                    |
 | `test_theme.c`          | `.mvt` theme parser, palette lookup                          |
 | `test_ui_logic.c`       | HUD state, vehicle selection, marker handling                |
+| `test_ulog_extractor.c` | Web build's up-front ULog decoder                            |
 | `test_ulog_parser.c`    | ULog file format parsing                                     |
 | `test_ulog_replay.c`    | Replay transport, interpolation, seek                        |
 

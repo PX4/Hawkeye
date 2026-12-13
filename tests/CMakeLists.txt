@@ -24,6 +24,16 @@ target_link_libraries(test_ulog_replay PRIVATE hawkeye-core)
 target_compile_definitions(test_ulog_replay PRIVATE FIXTURES_DIR="${FIXTURES_DIR}")
 add_test(NAME ulog_replay COMMAND test_ulog_replay)
 
+# ULog extractor tests (the web build's up-front decoder, built natively here)
+add_executable(test_ulog_extractor
+    test_ulog_extractor.c
+    ${CMAKE_SOURCE_DIR}/src/wasm/ulog_extractor.c
+    ${CMAKE_SOURCE_DIR}/src/wasm/ulog_timeline.c
+)
+target_link_libraries(test_ulog_extractor PRIVATE hawkeye-core)
+target_compile_definitions(test_ulog_extractor PRIVATE FIXTURES_DIR="${FIXTURES_DIR}")
+add_test(NAME ulog_extractor COMMAND test_ulog_extractor)
+
 # Data source integration tests
 add_executable(test_data_source test_data_source.c)
 target_link_libraries(test_data_source PRIVATE hawkeye-core)

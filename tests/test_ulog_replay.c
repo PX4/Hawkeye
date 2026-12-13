@@ -206,6 +206,28 @@ static void test_airspeed(void) {
     printf("  PASS airspeed (ias=%u cm/s)\n", ias);
 }
 
+// An airspeed sensor at rest reads slightly below zero, and this log has such readings
+// on the ground and in flight. Its fastest real reading is under 20 m/s. Stored as
+// unsigned cm/s without a clamp, a negative reading wrapped to about 655 m/s on the HUD.
+static void test_airspeed_never_wraps(void) {
+    ulog_replay_ctx_t *ctx = malloc(sizeof(*ctx));
+    assert(ctx);
+    assert(ulog_replay_init(ctx, FW_LOG) == 0);
+
+    unsigned max_ias = 0, max_tas = 0;
+    while (ulog_replay_advance(ctx, 0.01f, 1.0f, false, false)) {
+        if (ctx->state.ind_airspeed > max_ias) max_ias = ctx->state.ind_airspeed;
+        if (ctx->state.true_airspeed > max_tas) max_tas = ctx->state.true_airspeed;
+    }
+    printf("  airspeed_never_wraps: max ias=%u tas=%u cm/s\n", max_ias, max_tas);
+    assert(max_ias < 5000);
+    assert(max_tas < 5000);
+
+    ulog_replay_close(ctx);
+    free(ctx);
+    printf("  PASS airspeed_never_wraps\n");
+}
+
 static void test_velocity(void) {
     ulog_replay_ctx_t *ctx = malloc(sizeof(*ctx));
     assert(ctx);
@@ -242,6 +264,7 @@ int main(void) {
     test_loop_resets();
     test_end_returns_false();
     test_airspeed();
+    test_airspeed_never_wraps();
     test_velocity();
     printf("All tests passed.\n");
     return 0;
