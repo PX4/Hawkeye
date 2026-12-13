@@ -31,9 +31,10 @@ release:
 test-core:
 	$(MAKE) CMAKE_EXTRA="-DBUILD_TESTING_ONLY=ON"
 
-# Address + undefined behavior sanitizers
+# Address + undefined behavior sanitizers. GCC leaves float-to-integer cast checks out of
+# -fsanitize=undefined, so they are named. Every error aborts, so a test that hits one fails.
 sanitize:
-	$(MAKE) CMAKE_EXTRA="-DBUILD_TESTING_ONLY=ON -DCMAKE_C_FLAGS=\"-fsanitize=address,undefined -fno-omit-frame-pointer\""
+	$(MAKE) CMAKE_EXTRA="-DBUILD_TESTING_ONLY=ON -DCMAKE_C_FLAGS=\"-fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer\""
 
 clean:
 	$(RM) $(BUILD_DIR)

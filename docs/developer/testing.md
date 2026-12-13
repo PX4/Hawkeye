@@ -31,8 +31,8 @@ To catch memory errors and undefined behavior:
 make sanitize
 ```
 
-This enables AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined`), along with `-fno-omit-frame-pointer` for useful stack traces on failure.
-Run the resulting binary through the test suite or your usual workflow; sanitizer output is printed to stderr when issues are detected.
+This enables AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined,float-cast-overflow`), along with `-fno-omit-frame-pointer` for useful stack traces on failure. GCC leaves the float-to-integer cast check out of `undefined`, so it is named separately.
+`-fno-sanitize-recover=all` makes every error abort, so `make test` fails on the first one instead of printing it and passing. The CI sanitizer job runs `make sanitize && make test`.
 
 ## Test files
 
