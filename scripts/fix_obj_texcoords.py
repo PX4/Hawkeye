@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Add dummy texture coordinates to OBJ files that lack them.
 
-Raylib's OBJ loader crashes in Release builds when models use the
-"f v//vn" face format (no texture coordinate index). This script adds a
-single "vt 0.0 0.0" line after the last vertex normal and rewrites all
-faces from "f v//vn" to "f v/1/vn".
+Models using the "f v//vn" face format (no texture coordinate index) crash
+raylib 5.5's OBJ loader in Release builds. raylib 6.2 checks the index and
+loads them without texture coordinates instead. This script adds a single
+"vt 0.0 0.0" line after the last vertex normal and rewrites all faces from
+"f v//vn" to "f v/1/vn".
 
 Usage:
     python3 scripts/fix_obj_texcoords.py models/my_model.obj

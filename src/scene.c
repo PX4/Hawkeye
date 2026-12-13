@@ -512,8 +512,12 @@ static void update_fpv_camera(scene_t *s, Vector3 pos, Quaternion rot) {
 
 // Pointer motion for a held-button drag this frame. A touch has no hover, so on the
 // frame a finger comes down the cursor jumps from wherever it last was to the finger,
-// and that jump is not drag motion. Only touches report touch points (the web build;
-// Android drives its camera from its own touch handlers), so mouse drags are unchanged.
+// and that jump is not drag motion. raylib's desktop backend never reports touch points,
+// so mouse drags are unchanged; Android reports them but drives its camera from its own
+// touch handlers and never reaches this code. A browser that delivers several fingers in
+// one touchstart still jumps on the first move: raylib moves the cursor only for a single
+// touch, and Emscripten's GLFW layer waits for the finger to move. Chrome sends one
+// touchstart per finger.
 static Vector2 drag_delta(void) {
     bool touch_down = GetTouchPointCount() > 0 &&
                       (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) ||
