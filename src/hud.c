@@ -602,6 +602,46 @@ int hud_bar_height(const hud_t *h, int screen_h) {
     return transport_h + primary_h + (h->pinned_count > 0 ? h->pinned_count * secondary_h + (int)(4 * s) : 0);
 }
 
+void hud_set_error(hud_t *h, const char *title, const char *detail) {
+    snprintf(h->error_title, sizeof(h->error_title), "%s", title);
+    snprintf(h->error_detail, sizeof(h->error_detail), "%s", detail);
+}
+
+void hud_draw_error(const hud_t *h, int screen_w, int screen_h) {
+    if (!h->error_title[0]) return;
+
+    float s = powf(screen_h / 720.0f, 0.7f);
+    if (s < 1.0f) s = 1.0f;
+    if (h->scale_mul > 0.0f) s *= h->scale_mul;
+
+    // Missing fonts are a likely cause of this very error: a font that failed
+    // to load has no texture and measures as zero, so use raylib's built-in one.
+    bool fallback = h->font_label.texture.id == 0;
+    Font font = fallback ? GetFontDefault() : h->font_label;
+    float title_fs = 18 * s;
+    float detail_fs = 13 * s;
+    float title_sp = fallback ? title_fs / 10.0f : 0.5f;
+    float detail_sp = fallback ? detail_fs / 10.0f : 0.5f;
+    float pad = 10 * s;
+    Vector2 tw = MeasureTextEx(font, h->error_title, title_fs, title_sp);
+    Vector2 dw = MeasureTextEx(font, h->error_detail, detail_fs, detail_sp);
+    float box_w = (tw.x > dw.x ? tw.x : dw.x) + 2 * pad;
+    if (box_w > screen_w - 2 * pad) box_w = screen_w - 2 * pad;
+    float box_h = tw.y + dw.y + 3 * pad;
+    float box_x = (screen_w - box_w) / 2.0f;
+    float box_y = 2 * pad;
+
+    Rectangle box = { box_x, box_y, box_w, box_h };
+    DrawRectangleRec(box, (Color){ 60, 8, 8, 230 });
+    DrawRectangleLinesEx(box, 2 * s, (Color){ 230, 60, 60, 255 });
+    DrawTextEx(font, h->error_title,
+               (Vector2){ box_x + pad, box_y + pad }, title_fs, title_sp,
+               (Color){ 255, 120, 120, 255 });
+    DrawTextEx(font, h->error_detail,
+               (Vector2){ box_x + pad, box_y + 2 * pad + tw.y }, detail_fs, detail_sp,
+               (Color){ 235, 235, 235, 255 });
+}
+
 void hud_cleanup(hud_t *h) {
     UnloadFont(h->font_value);
     UnloadFont(h->font_label);

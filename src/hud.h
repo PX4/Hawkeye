@@ -72,6 +72,11 @@ typedef struct {
     // STATUSTEXT notification toggle
     bool show_notifications;
 
+    // Persistent startup error (e.g. missing assets); empty = none.
+    // Unlike the toast it never times out or gets replaced.
+    char error_title[128];
+    char error_detail[384];
+
     // Annunciator animation state
     hud_annunciators_t annunciators;
 } hud_t;
@@ -89,6 +94,10 @@ void hud_draw(const hud_t *h, const vehicle_t *vehicles,
 void hud_cleanup(hud_t *h);
 void hud_toast(hud_t *h, const char *text, float duration_s);
 void hud_toast_color(hud_t *h, const char *text, float duration_s, Color color);
+
+// Show a persistent error banner at the top of the screen until the app exits.
+void hud_set_error(hud_t *h, const char *title, const char *detail);
+void hud_draw_error(const hud_t *h, int screen_w, int screen_h);
 
 // Feed STATUSTEXT messages from a drone's ring buffer into the ticker.
 void hud_feed_statustext(hud_t *h, const struct statustext_ring *ring, int drone_idx);

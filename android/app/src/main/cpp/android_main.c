@@ -135,6 +135,10 @@ void asset_path(const char *subpath, char *out, size_t out_size) {
     snprintf(out, out_size, "%s/%s", s_internal_data_path, subpath);
 }
 
+void asset_path_optional(const char *subpath, char *out, size_t out_size) {
+    asset_path(subpath, out, out_size);
+}
+
 void asset_write_path(const char *subpath, char *out, size_t out_size) {
     snprintf(out, out_size, "%s/%s", s_internal_data_path, subpath);
     // Create the parent directory so callers can write without a separate mkdir.

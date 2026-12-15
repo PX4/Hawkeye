@@ -297,7 +297,7 @@ void scene_init(scene_t *s) {
     // Load terrain texture from pre-baked PNG
     double t0 = GetTime();
     char terrain_path[512];
-    asset_path("textures/terrain.png", terrain_path, sizeof(terrain_path));
+    asset_path_optional("textures/terrain.png", terrain_path, sizeof(terrain_path));
     Image terrain_img = LoadImage(terrain_path);
     if (terrain_img.data == NULL) {
         // Fallback: generate procedurally and export to user data dir
