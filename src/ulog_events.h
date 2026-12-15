@@ -38,6 +38,16 @@ typedef struct {
     uint32_t _pad;
 } ulog_aspd_event_t;                // 16 bytes
 
+// Converts an airspeed in m/s to the unsigned cm/s above. A sensor at rest reads slightly
+// below zero, and converting a negative or NaN float straight to uint16_t is undefined; in
+// practice it wrapped to about 655 m/s. Those become 0, and readings past the range cap.
+static inline uint16_t ulog_airspeed_cms(float m_s) {
+    float cms = m_s * 100.0f;
+    if (!(cms > 0.0f)) return 0;    // negative, zero or NaN
+    if (cms >= (float)UINT16_MAX) return UINT16_MAX;
+    return (uint16_t)cms;
+}
+
 typedef struct {
     uint64_t timestamp_us;
     uint8_t  vehicle_type;          // PX4 enum, pre-translated to MAV_TYPE

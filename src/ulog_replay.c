@@ -65,8 +65,8 @@ static void decode_aspd(const ulog_data_msg_t *dmsg,
     ev->timestamp_us = dmsg->timestamp;
     float ias = ulog_parser_get_float(dmsg, cache->aspd_ias_offset);
     float tas = ulog_parser_get_float(dmsg, cache->aspd_tas_offset);
-    ev->ias_cms = (uint16_t)(ias * 100.0f);
-    ev->tas_cms = (uint16_t)(tas * 100.0f);
+    ev->ias_cms = ulog_airspeed_cms(ias);
+    ev->tas_cms = ulog_airspeed_cms(tas);
     ev->_pad    = 0;
 }
 

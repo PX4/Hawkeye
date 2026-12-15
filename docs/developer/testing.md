@@ -31,8 +31,8 @@ To catch memory errors and undefined behavior:
 make sanitize
 ```
 
-This enables AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined`), along with `-fno-omit-frame-pointer` for useful stack traces on failure.
-Run the resulting binary through the test suite or your usual workflow; sanitizer output is printed to stderr when issues are detected.
+This enables AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined,float-cast-overflow`), along with `-fno-omit-frame-pointer` for useful stack traces on failure. GCC leaves the float-to-integer cast check out of `undefined`, so it is named separately.
+`-fno-sanitize-recover=all` makes every error abort, so `make test` fails on the first one instead of printing it and passing. The CI sanitizer job runs `make sanitize && make test`.
 
 ## Test files
 
@@ -43,6 +43,7 @@ Run the resulting binary through the test suite or your usual workflow; sanitize
 | `test_obj_models.c`     | Wavefront OBJ loader, texcoord validation                    |
 | `test_theme.c`          | `.mvt` theme parser, palette lookup                          |
 | `test_ui_logic.c`       | HUD state, vehicle selection, marker handling                |
+| `test_ulog_extractor.c` | Web build's up-front ULog decoder                            |
 | `test_ulog_parser.c`    | ULog file format parsing                                     |
 | `test_ulog_replay.c`    | Replay transport, interpolation, seek                        |
 

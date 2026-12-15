@@ -499,8 +499,8 @@ static void extract_aspd(walker_t *w, uint64_t ts_us, const uint8_t *payload) {
     float tas = read_float_at(payload, w->cache.aspd_tas_offset);
     ulog_aspd_event_t ev;
     ev.timestamp_us = ts_us;
-    ev.ias_cms = (uint16_t)(ias * 100.0f);
-    ev.tas_cms = (uint16_t)(tas * 100.0f);
+    ev.ias_cms = ulog_airspeed_cms(ias);
+    ev.tas_cms = ulog_airspeed_cms(tas);
     ev._pad = 0;
     ulog_timeline_append_aspd(w->out->timeline, &ev);
 }
