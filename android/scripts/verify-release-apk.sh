@@ -2,10 +2,10 @@
 #
 # Verifies a release APK without needing a device or an emulator.
 #
-# Checks that both ABIs are present, that all four asset trees and the notice file made
-# it into the package (they are symlinks into the repo root, so this catches a checkout
-# that failed to materialize them), and that the version the build produced is the one it
-# was told to produce.
+# Checks that both ABIs are present and no others, that all four asset trees and the
+# notice file made it into the package (they are symlinks into the repo root, so this
+# catches a checkout that failed to materialize them), and that the version the build
+# produced is the one it was told to produce.
 #
 # Resolves the APK from AGP's output-metadata.json rather than globbing the output
 # directory, so it stays correct if a second variant or an ABI split is ever added.
@@ -75,6 +75,16 @@ for entry in \
         exit 1
     fi
 done
+
+# Play offers the app to every ABI the package has native libraries for. A dependency
+# that ships 32-bit libraries would add lib/armeabi-v7a or lib/x86, and devices that
+# only run those would install an app with no libhawkeye.so to start.
+other_abis=$(sed -nE 's#^lib/([^/]+)/.*#\1#p' <<<"$listing" | sort -u |
+    grep -vxE 'arm64-v8a|x86_64' | paste -sd ' ' - || true)
+if [ -n "$other_abis" ]; then
+    echo "APK has native libraries for ABIs Hawkeye does not build: ${other_abis}" >&2
+    exit 1
+fi
 
 version_name=$(jq -r '.elements[0].versionName' "$metadata")
 version_code=$(jq -r '.elements[0].versionCode' "$metadata")

@@ -2,10 +2,10 @@
 #
 # Verifies a release AAB without needing bundletool or a device.
 #
-# Checks that both ABIs, all four asset trees, and the notice file made it into the
-# bundle (the assets are symlinks into the repo root, so this catches a checkout that
-# failed to materialize them). Version checks live in verify-release-apk.sh, which reads
-# them from the same Gradle invocation that produced this bundle.
+# Checks that both ABIs and no others, all four asset trees, and the notice file made it
+# into the bundle (the assets are symlinks into the repo root, so this catches a checkout
+# that failed to materialize them). Version checks live in verify-release-apk.sh, which
+# reads them from the same Gradle invocation that produced this bundle.
 #
 # With --signed, additionally requires a verifiable jar signature. Bundles are jar-signed
 # with the upload key, and Google Play rejects an AAB whose signature does not match the
@@ -58,6 +58,16 @@ for entry in \
     fi
 done
 
+# Play serves the app to every ABI the bundle has native libraries for, so a dependency's
+# 32-bit libraries would make it installable on devices with no libhawkeye.so. Same check
+# as in verify-release-apk.sh.
+other_abis=$(sed -nE 's#^[^/]+/lib/([^/]+)/.*#\1#p' <<<"$listing" | sort -u |
+    grep -vxE 'arm64-v8a|x86_64' | paste -sd ' ' - || true)
+if [ -n "$other_abis" ]; then
+    echo "bundle has native libraries for ABIs Hawkeye does not build: ${other_abis}" >&2
+    exit 1
+fi
+
 if [ "$signed" -eq 1 ]; then
     if command -v jarsigner >/dev/null 2>&1; then
         jarsigner=jarsigner
@@ -78,5 +88,5 @@ if [ "$signed" -eq 1 ]; then
     fi
 fi
 
-echo "${aab}: both ABIs, all four asset trees, and the notice file present" >&2
+echo "${aab}: both ABIs and no others, all four asset trees, and the notice file present" >&2
 echo "$aab"

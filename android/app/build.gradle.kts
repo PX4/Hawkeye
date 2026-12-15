@@ -33,6 +33,12 @@ val uploadKeystorePath: String? = providers.environmentVariable("HAWKEYE_UPLOAD_
 // declared in the plugins block. Both plugins are on the classpath via `apply false` in
 // android/build.gradle.kts.
 val firebaseEnabled: Boolean = file("google-services.json").exists()
+
+// The ABIs Hawkeye ships. Changing this list means updating
+// android/scripts/verify-release-apk.sh, android/scripts/verify-release-bundle.sh, and the
+// ABI list documented in docs/installation.md, docs/developer/releasing.md,
+// docs/troubleshooting.md, and README.md.
+val shippedAbis = listOf("arm64-v8a", "x86_64")
 if (firebaseEnabled) {
     apply(plugin = "com.google.gms.google-services")
     apply(plugin = "com.google.firebase.crashlytics")
@@ -62,12 +68,16 @@ android {
 
         externalNativeBuild {
             cmake {
-                // Changing this list means updating android/scripts/verify-release-apk.sh,
-                // android/scripts/verify-release-bundle.sh, and the ABI list documented
-                // in docs/installation.md, docs/developer/releasing.md,
-                // docs/troubleshooting.md, and README.md.
-                abiFilters += listOf("arm64-v8a", "x86_64")
+                // Which ABIs libhawkeye.so is compiled for.
+                abiFilters += shippedAbis
             }
+        }
+
+        // Which ABIs are packaged. Without this, the 32-bit libraries some dependencies
+        // ship (Crashlytics, Compose, DataStore) land in the APK and bundle, and Play offers
+        // the app to 32-bit-only devices that have no libhawkeye.so to start it.
+        ndk {
+            abiFilters += shippedAbis
         }
     }
 
