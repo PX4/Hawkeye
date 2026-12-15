@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.22)
 project(hawkeye-wasm C)
 
 # -----------------------------------------------------------------------------
@@ -59,10 +59,19 @@ include(FetchContent)
 FetchContent_Declare(
     raylib
     GIT_REPOSITORY https://github.com/raysan5/raylib.git
-    GIT_TAG        5.5
+    GIT_TAG        6.2
     GIT_SHALLOW    TRUE
 )
 FetchContent_MakeAvailable(raylib)
+
+# raylib 6 publishes -sEXPORTED_RUNTIME_METHODS=ccall as a PUBLIC link option. emcc
+# settings are last-wins and a dependency's interface options follow the target's own,
+# so it would replace ours below and drop cwrap and HEAPU8, which shell.html needs.
+get_target_property(_raylib_link_opts raylib INTERFACE_LINK_OPTIONS)
+if(_raylib_link_opts)
+    list(FILTER _raylib_link_opts EXCLUDE REGEX "EXPORTED_RUNTIME_METHODS")
+    set_target_properties(raylib PROPERTIES INTERFACE_LINK_OPTIONS "${_raylib_link_opts}")
+endif()
 
 # -----------------------------------------------------------------------------
 # Hawkeye WASM executable

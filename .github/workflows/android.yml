@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: true
 
@@ -57,7 +57,7 @@ jobs:
         run: ./gradlew assembleDebug
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hawkeye-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
@@ -80,7 +80,7 @@ jobs:
       HAS_FIREBASE_CONFIG: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON != '' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: true
 
@@ -144,7 +144,7 @@ jobs:
       # any real release, and a signature exposes only the certificate, which ships in
       # every published APK anyway.
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hawkeye-android-release
           path: android/app/build/outputs/apk/release/*.apk

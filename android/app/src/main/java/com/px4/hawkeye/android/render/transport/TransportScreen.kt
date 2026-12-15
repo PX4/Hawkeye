@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -86,8 +87,12 @@ fun TransportScreen(
                 style = MaterialTheme.typography.labelMedium,
             )
 
+            // The state is remembered once, so the playback position is pushed into it on
+            // every recomposition, as the deprecated value-based overload did internally.
+            val seekState = rememberSliderState()
+            seekState.value = fractionOf(state.positionMs, state.durationMs)
             Slider(
-                value = fractionOf(state.positionMs, state.durationMs),
+                state = seekState,
                 onValueChange = { onAction(TransportAction.OnSeek(it)) },
                 modifier = Modifier
                     .weight(1f)

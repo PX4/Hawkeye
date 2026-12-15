@@ -176,9 +176,10 @@ static void draw_numpad(const hud_t *h, const vehicle_t *vehicles,
             0.15f, 4, btn_bg);
 
         if (is_connected && !is_primary && !is_pinned) {
+            // Negative thickness keeps the border outside the rect (raylib 6 draws it inside).
             DrawRectangleRoundedLinesEx(
                 (Rectangle){bx, by, btn_size, btn_size},
-                0.15f, 4, 1.0f,
+                0.15f, 4, -1.0f,
                 (Color){vehicles[veh_idx].color.r, vehicles[veh_idx].color.g,
                         vehicles[veh_idx].color.b, 80});
         }

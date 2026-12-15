@@ -243,6 +243,12 @@ void mavlink_receiver_poll(mavlink_receiver_t *recv) {
 
         for (int i = 0; i < n; i++) {
             if (mavlink_parse_char(recv->channel, buf[i], &msg, &status)) {
+                // System IDs are kept in 8 bits here and COMMAND_LONG addresses an 8-bit
+                // target, so a sender using a MAVLink 32-bit system ID is ignored, as it was
+                // before the parser learned the SYSID32 header, instead of being shown and
+                // addressed under a truncated ID.
+                if (msg.sysid > UINT8_MAX) continue;
+
                 if (recv->debug) {
                     printf("[MAVLink] msgid=%u sysid=%u compid=%u seq=%u len=%u\n",
                            msg.msgid, msg.sysid, msg.compid, msg.seq, msg.len);

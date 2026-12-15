@@ -245,6 +245,12 @@ float scene_px_per_m(const scene_t *s) {
 }
 
 void scene_init(scene_t *s) {
+    // raylib 6 moved the default clip planes to 0.05 / 4000 m. Keep the 0.01 / 1000 m
+    // the scene was tuned for: the grid fades out by 1200 m and the 10 km ground and
+    // trail LOD assume nothing past 1 km is drawn. Every entry point calls scene_init
+    // right after InitWindow.
+    rlSetClipPlanes(0.01, 1000.0);
+
     s->cam_mode = CAM_MODE_FOLLOW;
     theme_registry_init(&s->theme_reg);
     s->theme_index = 0;
@@ -504,6 +510,21 @@ static void update_fpv_camera(scene_t *s, Vector3 pos, Quaternion rot) {
     s->camera.up = up;
 }
 
+// Pointer motion for a held-button drag this frame. A touch has no hover, so on the
+// frame a finger comes down the cursor jumps from wherever it last was to the finger,
+// and that jump is not drag motion. raylib's desktop backend never reports touch points,
+// so mouse drags are unchanged; Android reports them but drives its camera from its own
+// touch handlers and never reaches this code. A browser that delivers several fingers in
+// one touchstart still jumps on the first move: raylib moves the cursor only for a single
+// touch, and Emscripten's GLFW layer waits for the finger to move. Chrome sends one
+// touchstart per finger.
+static Vector2 drag_delta(void) {
+    bool touch_down = GetTouchPointCount() > 0 &&
+                      (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) ||
+                       IsMouseButtonPressed(MOUSE_BUTTON_RIGHT));
+    return touch_down ? (Vector2){ 0.0f, 0.0f } : GetMouseDelta();
+}
+
 static void update_ortho_camera(scene_t *s, Vector3 pos) {
     float span = s->ortho_span;
     s->camera.projection = CAMERA_ORTHOGRAPHIC;
@@ -593,7 +614,7 @@ void scene_update_camera(scene_t *s, Vector3 vehicle_pos, Quaternion vehicle_rot
                 }
                 // Mouse: orbit around vehicle
                 if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
-                    Vector2 delta = GetMouseDelta();
+                    Vector2 delta = drag_delta();
                     float sensitivity = 0.003f;
                     Vector3 offset = Vector3Subtract(s->camera.position, vehicle_pos);
                     Vector3 right = Vector3Normalize(Vector3CrossProduct(
@@ -622,7 +643,7 @@ void scene_update_camera(scene_t *s, Vector3 vehicle_pos, Quaternion vehicle_rot
 
                 // Mouse look (any click held)
                 if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
-                    Vector2 delta = GetMouseDelta();
+                    Vector2 delta = drag_delta();
                     float sensitivity = 0.003f;
                     Matrix yaw = MatrixRotate((Vector3){0,1,0}, -delta.x * sensitivity);
                     Matrix pitch = MatrixRotate(right, -delta.y * sensitivity);
@@ -713,7 +734,7 @@ void scene_handle_input(scene_t *s) {
 
     // Mouse drag to orbit/look (left button, perspective only)
     if (s->ortho_mode == ORTHO_NONE && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
-        Vector2 delta = GetMouseDelta();
+        Vector2 delta = drag_delta();
         if (CAM_ORBITS(s->cam_mode)) {
             s->chase_yaw   -= delta.x * 0.005f;
             s->chase_pitch += delta.y * 0.005f;
@@ -731,7 +752,7 @@ void scene_handle_input(scene_t *s) {
     // Click drag to pan in ortho mode (left or right button)
     if (s->ortho_mode != ORTHO_NONE &&
         (IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT))) {
-        Vector2 delta = GetMouseDelta();
+        Vector2 delta = drag_delta();
         // Convert pixel delta to world units based on ortho span and screen size
         int screen_h = GetScreenHeight();
         float scale = s->ortho_span / (float)screen_h;

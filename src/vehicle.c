@@ -1457,9 +1457,10 @@ void vehicle_draw_marker_labels(Vector3 *positions, char labels[][48], int count
         DrawRectangleRounded(
             (Rectangle){rx, ry, rw, rh},
             0.3f, 6, label_bg);
+        // Negative thickness keeps the border outside the rect (raylib 6 draws it inside).
         DrawRectangleRoundedLinesEx(
             (Rectangle){rx, ry, rw, rh},
-            0.3f, 6, 1.0f, label_border);
+            0.3f, 6, -1.0f, label_border);
         DrawTextEx(font_value, display,
                    (Vector2){screen.x - tw.x / 2, screen.y - tw.y / 2},
                    fs, 0.5f, text_col);

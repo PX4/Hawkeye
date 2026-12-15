@@ -152,7 +152,7 @@ private fun DwellNavigation(
                 val node = hovered?.let { navigator.current.getOrNull(it) }
                 if (node?.children != null) {
                     delay(DWELL_MS)
-                    navigator.drillInto(hovered!!)
+                    navigator.drillInto(hovered)
                 }
             }
     }

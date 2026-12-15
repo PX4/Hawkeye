@@ -67,11 +67,13 @@ static int32_t input_handler(struct android_app *app, AInputEvent *event) {
 // after extract_assets() copies them from the APK on first launch.
 static char s_internal_data_path[MAX_PATH_LEN];
 
-// Raylib's utils.h redefines fopen as android_fopen for all Android code. android_fopen
-// doesn't handle absolute paths: its fallback prepends internalDataPath to an already-
-// absolute path, producing a doubly-nested garbage path. These callbacks are registered
-// with Raylib so it calls into our code (no utils.h macro here) for all file I/O, letting
-// us open the extracted files directly with the real fopen.
+// raylib 6 links libhawkeye.so with -Wl,--wrap=fopen, so every fopen in this library,
+// ours included, goes through its __wrap_fopen: APK asset first (reads only), then
+// internalDataPath/<name>, then the path as given. Absolute paths therefore still open,
+// after the first lookups miss. These callbacks are registered so raylib's own file I/O
+// calls into our code and opens the extracted files by their absolute paths. The wrapper
+// formats paths in raylib's shared TextFormat buffers, so fopen must stay on the render
+// thread; the JNI entry points only touch atomics and never open files.
 static char *read_text_from_disk(const char *fileName) {
     FILE *f = fopen(fileName, "rt");
     if (!f) return NULL;
@@ -110,7 +112,7 @@ static void ensure_parent_dir(const char *path) {
     if (slash) { *slash = '\0'; mkdir(tmp, 0755); }
 }
 
-static bool save_data_to_disk(const char *fileName, void *data, int dataSize) {
+static bool save_data_to_disk(const char *fileName, const void *data, int dataSize) {
     ensure_parent_dir(fileName);
     FILE *f = fopen(fileName, "wb");
     if (!f) return false;
@@ -119,7 +121,7 @@ static bool save_data_to_disk(const char *fileName, void *data, int dataSize) {
     return ok;
 }
 
-static bool save_text_to_disk(const char *fileName, char *text) {
+static bool save_text_to_disk(const char *fileName, const char *text) {
     ensure_parent_dir(fileName);
     FILE *f = fopen(fileName, "wt");
     if (!f) return false;
@@ -262,9 +264,9 @@ static int extract_assets(AAssetManager *mgr, const char *dst_root, int force) {
                 } else {
                     int primary_ok = write_file(dest, buf, (size_t)len);
                     if (!primary_ok) ok = 0;
-                    // tinyobj opens MTL files by bare filename via android_fopen, whose fallback
-                    // constructs internalDataPath/<basename>. Mirror MTL files to the root so
-                    // that path resolves without any fopen wrapping.
+                    // tinyobj opens MTL files by bare filename, and raylib's fopen wrapper
+                    // resolves a bare name as internalDataPath/<basename>. Mirror MTL files
+                    // to the root so that path resolves.
                     if (primary_ok && fn_len >= 5 && strcmp(fname + fn_len - 4, ".mtl") == 0) {
                         char flat[MAX_PATH_LEN];
                         snprintf(flat, sizeof(flat), "%s/%s", dst_root, fname);

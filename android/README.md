@@ -34,7 +34,7 @@ android/
     │   ├── HawkeyeActivity.kt    — NativeActivity host; owner plumbing + Compose overlay
     │   └── HawkeyeApp.kt         — Application class, startKoin
     └── cpp/
-        ├── CMakeLists.txt        — fetches Raylib 5.5, compiles rendering subset
+        ├── CMakeLists.txt        — fetches raylib 6.2, compiles rendering subset
         └── android_main.c        — entry point: extracts assets, polls inbox sentinel, render loop
 ```
 
@@ -203,15 +203,15 @@ Download and install [Android Studio](https://developer.android.com/studio) for 
 
 Open Android Studio, go to **Settings → Languages & Frameworks → Android SDK → SDK Tools**, check:
 
-- **NDK (Side by side)** — install version `30.0.14904198`
-- **CMake** — install version `3.22.1`
+- **NDK (Side by side)** — install version `30.0.16248370`
+- **CMake** — install version `4.1.2`
 
 Click **Apply**.
 
 Alternatively, from the command line (replace `$ANDROID_SDK_ROOT` with your SDK path — typically `~/Library/Android/sdk` on macOS or `~/Android/Sdk` on Linux):
 
 ```bash
-$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager "ndk;30.0.14904198" "cmake;3.22.1"
+$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.2" "ndk;30.0.16248370" "cmake;4.1.2"
 ```
 
 ### 3. Open the project
@@ -227,10 +227,11 @@ The `assets/` directory uses symlinks into the parent repo (fonts, models, shade
 To build:
 
 - JDK 21
-- Android SDK Platform 37 (Android 17), set by `compileSdk` in `build-logic`. The
-  sdkmanager package id is `platforms;android-37.0`; there is no `platforms;android-37`
-- NDK 30.0.14904198, exactly; `ndkVersion` pins it and AGP will not substitute another
-- CMake 3.22.1, exactly; `externalNativeBuild` pins it the same way
+- Android SDK Platform 37.2 (Android 17, minor level 2), set by `compileSdk` in
+  `build-logic`. Compose 1.13 requires 37.1 or later. The sdkmanager package id is
+  `platforms;android-37.2`
+- NDK 30.0.16248370, exactly; `ndkVersion` pins it and AGP will not substitute another
+- CMake 4.1.2, exactly; `externalNativeBuild` pins it the same way
 
 Gradle comes from the wrapper, so there is nothing to install for it.
 
@@ -264,7 +265,7 @@ the release notes alone:
   `sw >= 600dp`, `android:screenOrientation="landscape"` on `HawkeyeActivity` no longer
   holds, and Android 17 removed the Android 16 opt-out property. `android:appCategory="game"`
   on `<application>` is the one remaining exception and is why it is declared. The renderer
-  needs the lock: raylib 5.5's Android backend ignores `APP_CMD_WINDOW_RESIZED` and
+  needs the lock: raylib's Android backend (still true in 6.2) ignores `APP_CMD_WINDOW_RESIZED` and
   `APP_CMD_CONFIG_CHANGED`, so a mid-session rotation would leave the GL surface at its
   original geometry, and `HawkeyeActivity` cannot take the alternative of being recreated
   because `onDestroy` halts the `:renderer` process. Two caveats remain: a user can still
@@ -305,7 +306,7 @@ the release notes alone:
 ./gradlew assembleDebug
 ```
 
-Raylib 5.5 is fetched automatically by CMake on the first build. Built ABIs: `arm64-v8a`, `x86_64`.
+raylib 6.2 is fetched automatically by CMake on the first build. Built ABIs: `arm64-v8a`, `x86_64`.
 
 ### Release builds
 

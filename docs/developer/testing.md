@@ -40,6 +40,7 @@ This enables AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=addres
 | ----------------------- | ------------------------------------------------------------ |
 | `test_algorithms.c`     | CUSUM takeoff detection, Pearson correlation, RMSE            |
 | `test_data_source.c`    | Live/replay source abstraction, message dispatch             |
+| `test_mavlink_receiver.c` | MAVLink receiver over UDP loopback, system ID handling     |
 | `test_obj_models.c`     | Wavefront OBJ loader, texcoord validation                    |
 | `test_theme.c`          | `.mvt` theme parser, palette lookup                          |
 | `test_ui_logic.c`       | HUD state, vehicle selection, marker handling                |

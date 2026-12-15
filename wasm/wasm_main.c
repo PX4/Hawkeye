@@ -1382,8 +1382,9 @@ int hawkeye_init(const char *canvas_id, int width, int height) {
     log_heap("init:after_asset_path");
 
     // DPI strategy (see rcore_web.c analysis in WASM_PORT_FAILURES.md):
-    //   - Raylib's web backend has no DPI awareness (GetWindowScaleDPI()
-    //     stub returns {1,1}; FLAG_WINDOW_HIGHDPI is ignored).
+    //   - Hawkeye sizes the buffer itself and does not set FLAG_WINDOW_HIGHDPI.
+    //     (raylib 5.5's web backend ignored the flag and reported a DPI scale
+    //     of 1; raylib 6 reports devicePixelRatio, but nothing here reads it.)
     //   - glfwCreateWindow(buf_w, buf_h) routes through emscripten's
     //     Browser.setCanvasSize, which sets both the GL buffer size AND
     //     canvas.style.* to the same DPR-scaled pixel count. On a Retina
