@@ -841,8 +841,13 @@ void vehicle_update(vehicle_t *v, const hil_state_t *state, const home_position_
     v->fw_mix = fixed_wing ? fminf(v->fw_mix + mix_step, 1.0f) : fmaxf(v->fw_mix - mix_step, 0.0f);
     v->mode_flash = fmaxf(v->mode_flash - GetFrameTime() / MODE_FLASH_S, 0.0f);
 
-    // Derived telemetry from NED quaternion
+    // Derived telemetry from NED quaternion. A tailsitter's attitude is measured from its hover
+    // stance, so in fixed wing flight the readouts turn 90 degrees of pitch to its cruise stance
     float nw = qw, nx = qx, ny = qy, nz = qz;
+    if (v->model_group == GROUP_TAILSITTER && v->fw_mix > 0.0f) {
+        float half = v->fw_mix * 45.0f * DEG2RAD, c = cosf(half), s = sinf(half);
+        nw = qw * c - qy * s; nx = qx * c - qz * s; ny = qw * s + qy * c; nz = qx * s + qz * c;
+    }
     if (nw < 0.0f) { nw = -nw; nx = -nx; ny = -ny; nz = -nz; }
 
     float prev_heading = v->heading_deg;
