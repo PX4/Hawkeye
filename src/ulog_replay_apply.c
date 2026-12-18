@@ -157,6 +157,7 @@ void ulog_apply_vstatus(ulog_replay_ctx_t *ctx, const ulog_vstatus_event_t *ev) 
     // vehicle_type already pre-translated to MAV_TYPE by the decode step
     ctx->vehicle_type      = ev->vehicle_type;
     ctx->current_nav_state = ev->nav_state;
+    ctx->vtol_state        = ev->vtol_state;
 }
 
 void ulog_apply_home(ulog_replay_ctx_t *ctx, const ulog_home_event_t *ev) {

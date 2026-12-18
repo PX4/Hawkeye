@@ -54,6 +54,8 @@ typedef struct {
     int vstatus_type_offset;    // vehicle_status: vehicle_type
     int vstatus_is_vtol_offset; // vehicle_status: is_vtol
     int vstatus_nav_state_offset; // vehicle_status: nav_state
+    int vstatus_in_trans_offset;  // vehicle_status: in_transition_mode
+    int vstatus_to_fw_offset;     // vehicle_status: in_transition_to_fw
 
     int home_lat_offset;        // home_position: lat (double, deg)
     int home_lon_offset;        // home_position: lon (double, deg)
@@ -88,6 +90,7 @@ typedef struct {
     home_position_t home;
     uint8_t vehicle_type;
     uint8_t current_nav_state;  // current PX4 nav_state (0xFF = unknown)
+    uint8_t vtol_state;         // MAV_VTOL_STATE, 0 when the vehicle is not a VTOL
 
     // Flight mode transitions (populated during pre-scan)
     ulog_mode_change_t mode_changes[ULOG_MAX_MODE_CHANGES];

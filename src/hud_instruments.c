@@ -1,5 +1,6 @@
 #include "hud_instruments.h"
 #include "raylib.h"
+#include "raymath.h"
 #include "theme.h"
 #include <math.h>
 #include <stdio.h>
@@ -48,6 +49,9 @@ void hud_draw_compass(float cx, float cy, float radius, float heading_deg, const
     DrawLineEx(r, tail, 1.5f, theme->hud_accent);
 }
 
+#define HOVER_FULL_MPS 5.0f   // horizontal speed that draws the drift line at full length
+#define HOVER_FULL_ACC 5.0f   // m/s^2 that puts the acceleration cue half the zone from the tip
+#define MARKER_TAU_S 0.2f     // time constant of the flight path marker's damping
 #define SMEAR_MIN_DEG 2.5f    // ladder travel in one frame, in degrees of pitch, where the smear starts
 #define SMEAR_JUMP_DEG 60.0f  // travel in one frame treated as a seek, drawn without a smear
 #define SMEAR_MAX 5           // most copies behind the ladder
@@ -61,7 +65,7 @@ typedef struct {
     float horizon, horizon_w;               // half length, 0 fits it to the zone circle, and width
     bool fade_along;                        // fade along the ladder only, not in a circle
     float wing_in, wing_out, wing_w, dot;
-    float marker, marker_arm;
+    float marker, marker_arm, cue;
     float tick, tick_w;                     // bank tick length scale and width, 0 keeps the dial's two widths
     float ptr_tip, ptr_len, ptr_half;
     bool ptr_outline;
@@ -74,14 +78,14 @@ static attitude_look_t attitude_look(float radius, bool overlay) {
         .font = 3 * u, .rung_in = 10 * u, .rung_out = 34 * u,
         .horizon = 46 * u, .horizon_w = 1.5f, .fade_along = true,
         .wing_in = 3 * u, .wing_out = 8 * u, .wing_w = 1.5f, .dot = 2,
-        .marker = 2 * u, .marker_arm = 2 * u,
+        .marker = 2 * u, .marker_arm = 2 * u, .cue = 2 * u,
         .tick = 0.4f, .tick_w = 1, .ptr_tip = 44 * u, .ptr_len = 2.5f * u, .ptr_half = 2.5f, .ptr_outline = true };
     return (attitude_look_t){
         .u = u, .zone = zone, .clip = zone, .deg = 1.5f * u,
         .font = fmaxf(9 * u, 8), .rung_in = 7 * u, .rung_out = 18 * u,
         .horizon = 0, .horizon_w = 2, .fade_along = false,
         .wing_in = 6 * u, .wing_out = 18 * u, .wing_w = fmaxf(3 * u, 2), .dot = fmaxf(2.5f * u, 2),
-        .marker = fmaxf(4 * u, 3.5f), .marker_arm = 6 * u,
+        .marker = fmaxf(4 * u, 3.5f), .marker_arm = 6 * u, .cue = fmaxf(3 * u, 3),
         .tick = 1, .tick_w = 0, .ptr_tip = 41 * u, .ptr_len = 7 * u, .ptr_half = 7, .ptr_outline = false };
 }
 
@@ -124,6 +128,24 @@ static void attitude_ladder(const attitude_look_t *a, float cx, float cy, float 
 #undef LP
 }
 
+// hover symbol, the drift over the ground seen from above with forward at the top
+static void attitude_hover(const attitude_look_t *a, float cx, float cy, float fwd, float lat,
+                           float ay, float ax, Color col) {
+    float lim = 32 * a->u, hs = sqrtf(fwd * fwd + lat * lat);
+    float sc = lim / HOVER_FULL_MPS * (hs > HOVER_FULL_MPS ? HOVER_FULL_MPS / hs : 1);
+    Vector2 o = { cx, cy }, tip = { cx + lat * sc, cy - fwd * sc };
+    // dashed past full scale
+    if (hs > HOVER_FULL_MPS)
+        for (float t = 0; t < 1; t += 0.2f)
+            DrawLineEx(Vector2Lerp(o, tip, t), Vector2Lerp(o, tip, t + 0.12f), 1.5f, col);
+    else DrawLineEx(o, tip, 1.5f, col);
+
+    // acceleration cue, a circle that rests on the tip of the line at a steady drift
+    float am = sqrtf(ax * ax + ay * ay);
+    float as = 0.5f * lim / HOVER_FULL_ACC * (am > HOVER_FULL_ACC ? HOVER_FULL_ACC / am : 1);
+    DrawRing((Vector2){ tip.x + ax * as, tip.y - ay * as }, a->cue - 0.75f, a->cue + 0.75f, 0, 360, 24, col);
+}
+
 // flight path marker, the direction of travel seen from the nose
 static void attitude_marker(const attitude_look_t *a, float cx, float cy, float roll_deg, float pitch_deg,
                             float fwd, float lat, float vert, Color col) {
@@ -131,7 +153,14 @@ static void attitude_marker(const attitude_look_t *a, float cx, float cy, float 
     float pr = pitch_deg * DEG2RAD, rr = roll_deg * DEG2RAD, down = -vert;
     float bx = fwd * cosf(pr) - down * sinf(pr), z1 = fwd * sinf(pr) + down * cosf(pr);
     float by = lat * cosf(rr) + z1 * sinf(rr), bz = -lat * sinf(rr) + z1 * cosf(rr);
-    float fx = atan2f(by, bx) * RAD2DEG * a->deg, fy = -atan2f(-bz, sqrtf(bx * bx + by * by)) * RAD2DEG * a->deg;
+    float az = atan2f(by, bx) * RAD2DEG, el = atan2f(-bz, sqrtf(bx * bx + by * by)) * RAD2DEG;
+    // damped, and snapped when the marker was not drawn in the last quarter second
+    static float s_az, s_el;
+    static double s_time;
+    double now = GetTime();
+    float k = now - s_time > 0.25 ? 1.0f : fminf(GetFrameTime() / MARKER_TAU_S, 1.0f);
+    s_az += (az - s_az) * k; s_el += (el - s_el) * k; s_time = now;
+    float fx = s_az * a->deg, fy = -s_el * a->deg;
     float d = sqrtf(fx * fx + fy * fy), lim = 32 * a->u;
     bool out = d > lim;
     if (out) { fx *= lim / d; fy *= lim / d; }
@@ -162,9 +191,10 @@ static void attitude_bank(const attitude_look_t *a, float cx, float cy, float ro
 }
 
 void hud_draw_attitude(float cx, float cy, float radius, float roll_deg, float pitch_deg,
-                       float fwd, float lat, float vert, bool overlay, const theme_t *theme, Font font) {
+                       float fwd, float lat, float vert, float acc_fwd, float acc_lat,
+                       bool overlay, float fw_mix, float flash, const theme_t *theme, Font font) {
     attitude_look_t a = attitude_look(radius, overlay);
-    Color accent = theme->hud_accent, hi = theme->hud_value;
+    Color accent = ColorLerp(theme->hud_accent, theme->hud_highlight, flash), hi = theme->hud_value;
 
     // a fast overlay ladder draws faint copies between the last frame's pose and this one
     static float last_roll, last_pitch;
@@ -185,7 +215,10 @@ void hud_draw_attitude(float cx, float cy, float radius, float roll_deg, float p
     DrawLineEx((Vector2){cx - a.wing_out, cy}, (Vector2){cx - a.wing_in, cy}, a.wing_w, theme->adi_wing);
     DrawLineEx((Vector2){cx + a.wing_in, cy}, (Vector2){cx + a.wing_out, cy}, a.wing_w, theme->adi_wing);
     DrawCircleV((Vector2){cx, cy}, a.dot, theme->adi_wing);
-    attitude_marker(&a, cx, cy, roll_deg, pitch_deg, fwd, lat, vert, hi);
+
+    // the hover symbol and the flight path marker fade into each other with the flight mode
+    if (fw_mix < 1.0f) attitude_hover(&a, cx, cy, fwd, lat, acc_fwd, acc_lat, Fade(hi, 1.0f - fw_mix));
+    if (fw_mix > 0.0f) attitude_marker(&a, cx, cy, roll_deg, pitch_deg, fwd, lat, vert, Fade(hi, fw_mix));
     attitude_bank(&a, cx, cy, roll_deg, accent, hi);
 }
 

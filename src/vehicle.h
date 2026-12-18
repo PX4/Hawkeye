@@ -102,6 +102,12 @@ typedef struct {
     mat_role_t *mesh_roles;     // role per mesh (for mirrored meshes with swapped roles)
     int mesh_roles_count;
     uint8_t sysid;
+    uint8_t vtol_state;      // MAV_VTOL_STATE, 0 when the vehicle is not a VTOL
+    float fw_mix;            // 0 in multicopter flight, 1 in fixed wing flight, eased when the mode changes
+    float mode_flash;        // 1 when the VTOL state changes, fading to 0
+    float accel_fwd;         // m/s^2 along heading, measured against flight time and smoothed
+    float accel_lat;         // m/s^2 across heading (positive = right)
+    float accel_prev_fwd, accel_prev_lat;
     Color color;
     Vector3 *trail;
     float *trail_roll;           // roll angle at each trail sample

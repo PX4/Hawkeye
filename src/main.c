@@ -547,6 +547,16 @@ int main(int argc, char *argv[]) {
 
             vehicles[i].current_time = sources[i].playback.position_s;
             vehicle_update(&vehicles[i], &sources[i].state, &sources[i].home);
+            // a VTOL state change flashes the attitude lines, and toasts for the selected vehicle
+            if (sources[i].vtol_state != vehicles[i].vtol_state) {
+                static const char *vtol_names[] = { "", "Transition to Fixed Wing", "Transition to Multicopter",
+                                                    "Multicopter", "Fixed Wing" };
+                if (vehicles[i].vtol_state && sources[i].vtol_state <= 4) {
+                    vehicles[i].mode_flash = 1.0f;
+                    if (i == selected) hud_toast(&hud, vtol_names[sources[i].vtol_state], 2.0f);
+                }
+                vehicles[i].vtol_state = sources[i].vtol_state;
+            }
             vehicles[i].sysid = sources[i].sysid;
 
             if (vehicles[i].origin_set && !was_origin_set[i]) origin_toast_due[i] = true;

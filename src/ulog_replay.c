@@ -79,6 +79,11 @@ static void decode_vstatus(const ulog_data_msg_t *dmsg,
                        ulog_parser_get_uint8(dmsg, cache->vstatus_is_vtol_offset);
     ev->is_vtol = is_vtol;
 
+    // MAV_VTOL_STATE: 1 to fixed wing, 2 to multicopter, 3 multicopter, 4 fixed wing
+    bool in_trans = cache->vstatus_in_trans_offset >= 0 && ulog_parser_get_uint8(dmsg, cache->vstatus_in_trans_offset);
+    bool to_fw = cache->vstatus_to_fw_offset >= 0 && ulog_parser_get_uint8(dmsg, cache->vstatus_to_fw_offset);
+    ev->vtol_state = !is_vtol ? 0 : in_trans ? (to_fw ? 1 : 2) : px4_type == 2 ? 4 : 3;
+
     // PX4 vehicle_type enum → MAVLink MAV_TYPE, matching the inline mapping
     // that used to live in process_message.
     if (is_vtol) {
@@ -273,6 +278,8 @@ int ulog_replay_init(ulog_replay_ctx_t *ctx, const char *filepath) {
         ctx->cache.vstatus_type_offset = ulog_parser_find_field(&ctx->parser, vs_fmt, "vehicle_type");
         ctx->cache.vstatus_is_vtol_offset = ulog_parser_find_field(&ctx->parser, vs_fmt, "is_vtol");
         ctx->cache.vstatus_nav_state_offset = ulog_parser_find_field(&ctx->parser, vs_fmt, "nav_state");
+        ctx->cache.vstatus_in_trans_offset = ulog_parser_find_field(&ctx->parser, vs_fmt, "in_transition_mode");
+        ctx->cache.vstatus_to_fw_offset = ulog_parser_find_field(&ctx->parser, vs_fmt, "in_transition_to_fw");
     }
 
     // Optional: home_position

@@ -11,6 +11,10 @@
 #include <string.h>
 #include <stdlib.h>
 
+#define FW_MIX_S 1.0f   // s to ease between multicopter and fixed wing flight
+#define MODE_FLASH_S 1.5f   // s the attitude lines take to fade back after a VTOL state change
+#define ACCEL_TAU_S 0.3f    // s of smoothing on the horizontal acceleration
+
 static int s_curtain_mode = 3;
 static bool s_curtain_on = false;
 void vehicle_set_curtain_mode(int trail_mode, bool curtain_on) {
@@ -740,6 +744,12 @@ void vehicle_update(vehicle_t *v, const hil_state_t *state, const home_position_
     v->rotation.y = -qz;
     v->rotation.z = -qx;
 
+    // fixed wing flight is the reported VTOL mode, or the vehicle type when there is none
+    bool fixed_wing = v->vtol_state ? v->vtol_state == 4 : v->model_group == GROUP_FIXED_WING;
+    float mix_step = GetFrameTime() / FW_MIX_S;
+    v->fw_mix = fixed_wing ? fminf(v->fw_mix + mix_step, 1.0f) : fmaxf(v->fw_mix - mix_step, 0.0f);
+    v->mode_flash = fmaxf(v->mode_flash - GetFrameTime() / MODE_FLASH_S, 0.0f);
+
     // Derived telemetry from NED quaternion
     float nw = qw, nx = qx, ny = qy, nz = qz;
     if (nw < 0.0f) { nw = -nw; nx = -nx; ny = -ny; nz = -nz; }
@@ -783,6 +793,17 @@ void vehicle_update(vehicle_t *v, const hil_state_t *state, const home_position_
         if (k > 1.0f) k = 1.0f;
         v->yaw_rate_deg += (dh / dt - v->yaw_rate_deg) * k;
     }
+    // horizontal acceleration on the same clock, so it reads the same at any playback speed
+    if (has_clock && dt == 0.0f) {
+        // replay paused, hold the last value
+    } else if (dt <= 0.0f || dt > 1.0f) {
+        v->accel_fwd = v->accel_lat = 0.0f;
+    } else if (dt > 0.001f) {
+        float k = fminf(dt / ACCEL_TAU_S, 1.0f);
+        v->accel_fwd += ((v->forward_speed - v->accel_prev_fwd) / dt - v->accel_fwd) * k;
+        v->accel_lat += ((v->lateral_speed - v->accel_prev_lat) / dt - v->accel_lat) * k;
+    }
+    v->accel_prev_fwd = v->forward_speed; v->accel_prev_lat = v->lateral_speed;
     v->heading_valid = true;
     v->airspeed = state->ind_airspeed * 0.01f;
     v->altitude_rel = (float)(state->relative_alt_valid
