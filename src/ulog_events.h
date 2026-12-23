@@ -53,7 +53,8 @@ typedef struct {
     uint8_t  vehicle_type;          // PX4 enum, pre-translated to MAV_TYPE
     uint8_t  is_vtol;
     uint8_t  nav_state;
-    uint8_t  _pad[5];
+    uint8_t  vtol_state;            // MAV_VTOL_STATE, 0 when the vehicle is not a VTOL
+    uint8_t  _pad[4];
 } ulog_vstatus_event_t;             // 16 bytes
 
 typedef struct {

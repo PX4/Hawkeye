@@ -39,6 +39,7 @@ static void mavlink_poll(data_source_t *ds, float dt) {
     ds->connected = recv->connected;
     ds->sysid = recv->sysid;
     ds->mav_type = recv->mav_type;
+    ds->vtol_state = recv->vtol_state;
 }
 
 static void mavlink_close(data_source_t *ds) {

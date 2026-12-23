@@ -19,6 +19,7 @@ static void ulog_poll(data_source_t *ds, float dt) {
     ds->state = ctx->state;
     ds->home = ctx->home;
     ds->mav_type = ctx->vehicle_type;
+    ds->vtol_state = ctx->vtol_state;
     ds->playback.current_nav_state = ctx->current_nav_state;
     ds->ref_rejected = ctx->ref_rejected;
     ds->playback.takeoff_conf = ctx->takeoff_conf;

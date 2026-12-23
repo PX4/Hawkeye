@@ -531,6 +531,7 @@ static void extract_vstatus(walker_t *w, uint64_t ts_us, const uint8_t *payload)
     ev.vehicle_type = mav_type;
     ev.is_vtol = is_vtol;
     ev.nav_state = nav;
+    ev.vtol_state = 0;
     memset(ev._pad, 0, sizeof(ev._pad));
     ulog_timeline_append_vstatus(w->out->timeline, &ev);
 

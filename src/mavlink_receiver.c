@@ -59,6 +59,7 @@ static void log_socket_error(const char *what, int err) {
 // Requested interval for the standard pose stream, in microseconds (50 Hz). Passed as
 // param2 of SET_MESSAGE_INTERVAL; -1 disables, 0 means the vehicle's default rate.
 #define STREAM_INTERVAL_US 20000.0f
+#define VTOL_STATE_INTERVAL_US 100000.0f   // the VTOL state at 10 Hz
 
 // Sends a COMMAND_LONG to the connected system. No-op until we've seen a packet
 // (sender address learned). param3-7 are unused for the commands we issue.
@@ -98,6 +99,8 @@ static void request_telemetry(mavlink_receiver_t *recv) {
                       MAVLINK_MSG_ID_ATTITUDE_QUATERNION, STREAM_INTERVAL_US);
     send_command_long(recv, MAV_CMD_SET_MESSAGE_INTERVAL,
                       MAVLINK_MSG_ID_GLOBAL_POSITION_INT, STREAM_INTERVAL_US);
+    send_command_long(recv, MAV_CMD_SET_MESSAGE_INTERVAL,
+                      MAVLINK_MSG_ID_EXTENDED_SYS_STATE, VTOL_STATE_INTERVAL_US);
     printf("Requested HOME_POSITION + attitude/position streams from system %u\n", recv->sysid);
 }
 
@@ -255,6 +258,9 @@ void mavlink_receiver_poll(mavlink_receiver_t *recv) {
                 }
 
                 switch (msg.msgid) {
+                    case MAVLINK_MSG_ID_EXTENDED_SYS_STATE:
+                        recv->vtol_state = mavlink_msg_extended_sys_state_get_vtol_state(&msg);
+                        break;
                     case MAVLINK_MSG_ID_HEARTBEAT: {
                         mavlink_heartbeat_t hb;
                         mavlink_msg_heartbeat_decode(&msg, &hb);

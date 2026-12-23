@@ -547,6 +547,16 @@ int main(int argc, char *argv[]) {
 
             vehicles[i].current_time = sources[i].playback.position_s;
             vehicle_update(&vehicles[i], &sources[i].state, &sources[i].home);
+            // a VTOL state change flashes the attitude lines, and toasts for the selected vehicle
+            if (sources[i].vtol_state != vehicles[i].vtol_state) {
+                static const char *vtol_names[] = { "", "Transition to Fixed Wing", "Transition to Multicopter",
+                                                    "Multicopter", "Fixed Wing" };
+                if (vehicles[i].vtol_state && sources[i].vtol_state <= 4) {
+                    vehicles[i].mode_flash = 1.0f;
+                    if (i == selected) hud_toast(&hud, vtol_names[sources[i].vtol_state], 2.0f);
+                }
+                vehicles[i].vtol_state = sources[i].vtol_state;
+            }
             vehicles[i].sysid = sources[i].sysid;
 
             if (vehicles[i].origin_set && !was_origin_set[i]) origin_toast_due[i] = true;
@@ -856,7 +866,11 @@ int main(int argc, char *argv[]) {
         }
 
         // Cycle HUD mode: Console → Tactical → Off
-        if (IsKeyPressed(KEY_H)) {
+        if (IsKeyPressed(KEY_H) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) {
+            // Shift+H: attitude overlay in the tactical HUD
+            hud.show_attitude = !hud.show_attitude;
+            hud_toast(&hud, hud.show_attitude ? "Attitude overlay on" : "Attitude overlay off", 2.0f);
+        } else if (IsKeyPressed(KEY_H)) {
             hud.mode = (hud.mode + 1) % HUD_MODE_COUNT;
             const char *mode_names[] = { "Console HUD", "Tactical HUD", "HUD Off" };
             hud_toast(&hud, mode_names[hud.mode], 2.0f);
@@ -1522,6 +1536,7 @@ int main(int argc, char *argv[]) {
                              all_user_md, all_sys_md, vehicle_count,
                              ghost_mode, has_tier3, has_awaiting_gps);
                 } else if (hud.mode == HUD_TACTICAL) {
+                    hud.in_ortho = scene.ortho_mode != ORTHO_NONE;
                     tactical_hud_draw(&hud, vehicles, sources, vehicle_count,
                                       selected, GetScreenWidth(), GetScreenHeight(),
                                       scene.theme, ghost_mode,

@@ -58,6 +58,7 @@ struct data_source {
     bool connected;
     uint8_t sysid;
     uint8_t mav_type;
+    uint8_t vtol_state;   // MAV_VTOL_STATE, 0 when the vehicle is not a VTOL
     bool debug;
     bool ref_rejected;     // LPOS reference coordinates were invalid
 
