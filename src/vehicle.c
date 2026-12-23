@@ -663,6 +663,7 @@ static void vehicle_init_common(vehicle_t *v, int model_idx, Shader lighting_sha
     v->lighting_shader = lighting_shader;
     v->loc_matNormal = -1;
     v->ghost_alpha = 1.0f;
+    v->tint_by_id = false;
     v->loc_ghost_alpha = -1;
     if (lighting_shader.id > 0) {
         v->loc_matNormal = GetShaderLocation(lighting_shader, "matNormal");
@@ -958,8 +959,8 @@ void vehicle_draw(vehicle_t *v, const theme_t *theme, bool selected,
     if (v->ghost_alpha < 1.0f) rlDisableDepthMask();
     // Ghost drones get a 50% tint of their assigned color
     Color model_tint = WHITE;
-    if (v->ghost_alpha < 1.0f) {
-        float t = 0.5f;
+    if (v->ghost_alpha < 1.0f || v->tint_by_id) {
+        float t = v->tint_by_id ? 0.6f : 0.5f;
         model_tint.r = (unsigned char)(255 * (1.0f - t) + v->color.r * t);
         model_tint.g = (unsigned char)(255 * (1.0f - t) + v->color.g * t);
         model_tint.b = (unsigned char)(255 * (1.0f - t) + v->color.b * t);

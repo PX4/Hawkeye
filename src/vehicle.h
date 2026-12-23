@@ -127,6 +127,7 @@ typedef struct {
     Shader lighting_shader;  // shared lighting shader (id=0 if none)
     int loc_matNormal;       // shader uniform for normal matrix
     float ghost_alpha;       // 1.0 = fully opaque, 0.35 = ghost
+    bool  tint_by_id;        // the model is tinted toward color at full opacity
     int   loc_ghost_alpha;   // shader uniform location for ghostAlpha
 } vehicle_t;
 

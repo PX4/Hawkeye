@@ -66,7 +66,7 @@ target_include_directories(test_mavlink_receiver PRIVATE
     ${MAVLINK_DIR}
     ${MAVLINK_DIR}/common
 )
-target_compile_definitions(test_mavlink_receiver PRIVATE MAVLINK_COMM_NUM_BUFFERS=16)
+target_compile_definitions(test_mavlink_receiver PRIVATE MAVLINK_COMM_NUM_BUFFERS=256)
 if(WIN32)
     target_link_libraries(test_mavlink_receiver PRIVATE ws2_32)
 elseif(UNIX AND NOT APPLE)

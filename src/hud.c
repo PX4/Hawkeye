@@ -90,7 +90,7 @@ static Color severity_color(uint8_t sev, const theme_t *theme) {
 }
 
 void hud_feed_statustext(hud_t *h, const struct statustext_ring *ring, int drone_idx) {
-    if (!ring || drone_idx < 0 || drone_idx >= 16) return;
+    if (!ring || drone_idx < 0 || drone_idx >= ANNUNC_MAX_VEHICLES) return;
     int last = h->ticker_consumed[drone_idx];
     if (ring->head == last) return;  // no new entries
 
@@ -549,8 +549,19 @@ void hud_draw(const hud_t *h, const vehicle_t *vehicles,
 
     hud_draw_telemetry(h, v, &tlay);
 
-    // Numpad (only when vehicle_count > 1)
-    if (vehicle_count > 1) {
+    // numpad zone, a grid up to 16 vehicles, the selected number and the count above 16
+    if (vehicle_count > 16) {
+        char nb[8], cb[16];
+        snprintf(nb, sizeof(nb), "%d", selected + 1);
+        snprintf(cb, sizeof(cb), "of %d", vehicle_count);
+        float nfs = 34 * s, cfs = 11 * s, mid = numpad_x + numpad_total_w / 2;
+        Vector2 nw = MeasureTextEx(h->font_value, nb, nfs, 0.5f);
+        Vector2 cw = MeasureTextEx(h->font_label, cb, cfs, 0.5f);
+        DrawTextEx(h->font_value, nb, (Vector2){mid - nw.x / 2, bar_y + primary_h / 2.0f - nfs / 2},
+                   nfs, 0.5f, vehicles[selected].color);
+        DrawTextEx(h->font_label, cb, (Vector2){mid - cw.x / 2, bar_y + primary_h / 2.0f + nfs / 2 + 4 * s},
+                   cfs, 0.5f, dim_color);
+    } else if (vehicle_count > 1) {
         int np_r = (vehicle_count <= 9) ? 3 : 4;
         float np_grid_h = np_r * (np_btn + np_gap) - np_gap;
         float np_y = bar_y + (primary_h / 2.0f) - np_grid_h / 2.0f;

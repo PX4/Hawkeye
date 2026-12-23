@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-#define ANNUNC_MAX_VEHICLES 16
+#define ANNUNC_MAX_VEHICLES 256   // the desktop vehicle limit, MAVLINK_COMM_NUM_BUFFERS in CMake matches it
 
 // (a) Console tab fade — per-drone color bar fades out and back in
 typedef struct {
