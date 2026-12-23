@@ -156,4 +156,29 @@ static inline float group_fit_distance(const float (*off)[3], const float *r, in
     return depth / (1.0f + aim_up * sp);
 }
 
+/* ── Launch groups ────────────────────────────────────────────────────────── */
+
+/*
+ * Read group sizes such as "4,4,8" into group_of[], one entry per vehicle in
+ * list order. Groups count from 1, and the vehicles past the last size form
+ * one more group.
+ */
+static inline void parse_groups(const char *s, int *group_of, int max)
+{
+    int v = 0, g = 1;
+    for (; *s >= '0' && *s <= '9'; g++) {
+        int n = 0;
+        while (*s >= '0' && *s <= '9') { n = n < max ? n * 10 + (*s - '0') : max; s++; }
+        for (; n > 0 && v < max; n--) group_of[v++] = g;
+        if (*s == ',') s++;
+    }
+    while (v > 0 && v < max) group_of[v++] = g;
+}
+
+/* palette slot of vehicle i, its group's slot when groups are set */
+static inline int group_palette_slot(const int *group_of, int i, int slots)
+{
+    return (group_of[i] ? group_of[i] - 1 : i) % slots;
+}
+
 #endif /* UI_LOGIC_H */

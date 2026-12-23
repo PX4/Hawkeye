@@ -49,6 +49,7 @@ static void print_usage(const char *prog) {
     printf("  -origin <lat> <lon> <alt>  NED origin in degrees/meters (default: PX4 SIH)\n");
     printf("  --replay <file1.ulg> [file2.ulg ...]  Replay ULog file(s)\n");
     printf("  --ghost <file1.ulg> [file2.ulg ...]   Ghost mode replay\n");
+    printf("  --groups <n1,n2,...>  Color vehicles by group, sizes in port or file order\n");
     printf("  -w <width>     Window width (default: 1280)\n");
     printf("  -h <height>    Window height (default: 720)\n");
 }
@@ -160,6 +161,7 @@ int main(int argc, char *argv[]) {
     double origin_alt = 489.4;
     bool origin_specified = false;
     char *replay_paths[MAX_VEHICLES] = {0};
+    int group_of[MAX_VEHICLES] = {0};  // 1 based color group per vehicle, 0 for none
     int num_replay_files = 0;
     bool ghost_mode = false;
 
@@ -204,6 +206,8 @@ int main(int argc, char *argv[]) {
                 }
                 replay_paths[num_replay_files++] = argv[++i];
             }
+        } else if (strcmp(argv[i], "--groups") == 0 && i + 1 < argc) {
+            parse_groups(argv[++i], group_of, MAX_VEHICLES);
         } else if (strcmp(argv[i], "--help") == 0) {
             print_usage(argv[0]);
             return 0;
@@ -260,12 +264,12 @@ int main(int argc, char *argv[]) {
         // Persistent trail for replay: 36000 points (~10+ min at adaptive rate)
         for (int i = 0; i < num_replay_files; i++) {
             vehicle_init_ex(&vehicles[i], model_idx, scene.lighting_shader, 36000);
-            vehicles[i].color = scene.theme->drone_palette[i % 16];
+            vehicles[i].color = scene.theme->drone_palette[group_palette_slot(group_of, i, THEME_DRONE_PALETTE_SIZE)];
         }
     } else {
         for (int i = 0; i < vehicle_count; i++) {
             vehicle_init(&vehicles[i], model_idx, scene.lighting_shader);
-            vehicles[i].color = scene.theme->drone_palette[i];
+            vehicles[i].color = scene.theme->drone_palette[group_palette_slot(group_of, i, THEME_DRONE_PALETTE_SIZE)];
         }
     }
 
@@ -857,7 +861,7 @@ int main(int argc, char *argv[]) {
         // Update vehicle colors when view mode changes
         {
             for (int i = 0; i < vehicle_count; i++)
-                vehicles[i].color = scene.theme->drone_palette[i];
+                vehicles[i].color = scene.theme->drone_palette[group_palette_slot(group_of, i, THEME_DRONE_PALETTE_SIZE)];
         }
 
         // Help overlay toggle (? key = Shift+/)
