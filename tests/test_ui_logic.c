@@ -245,6 +245,26 @@ static void test_group_fit_distance(void)
     printf("  PASS group_fit_distance\n");
 }
 
+static void test_parse_groups(void)
+{
+    int g[8] = {0};
+    parse_groups("2,3", g, 8);
+    /* the three left over form group 3 */
+    int want[8] = { 1, 1, 2, 2, 2, 3, 3, 3 };
+    assert(memcmp(g, want, sizeof(g)) == 0);
+    /* a vehicle takes its group's slot, or its own when no groups are set */
+    assert(group_palette_slot(g, 3, 16) == 1);
+    assert(group_palette_slot(g, 6, 16) == 2);
+    int none[8] = {0};
+    parse_groups("", none, 8);
+    assert(group_palette_slot(none, 6, 16) == 6);
+    /* sizes past the vehicle count stop at the last vehicle */
+    int h[3] = {0};
+    parse_groups("2,99999999999,4", h, 3);
+    assert(h[0] == 1 && h[1] == 1 && h[2] == 2);
+    printf("  PASS parse_groups\n");
+}
+
 int main(void)
 {
     printf("apply_vehicle_selection:\n");
@@ -269,6 +289,9 @@ int main(void)
 
     printf("group_fit_distance:\n");
     test_group_fit_distance();
+
+    printf("parse_groups:\n");
+    test_parse_groups();
 
     printf("All ui_logic tests passed.\n");
     return 0;
