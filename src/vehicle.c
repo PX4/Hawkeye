@@ -47,21 +47,6 @@ static int trail_lod_skip(Vector3 a, Vector3 b, Vector3 cam)
 #define TRAIL_SPEED_FULL 5.0f  // m/s on any translation axis for a full direction color
 #define TRAIL_DIST_INTERVAL 0.01f  // meters between ribbon samples
 
-/* Lazy-loaded; NULL means the ribbon draws with the default shader. */
-static Shader ribbon_shader = {0};
-static bool ribbon_shader_tried = false;
-
-static Shader *ribbon_shader_get(void)
-{
-    if (!ribbon_shader_tried) {
-        ribbon_shader_tried = true;
-        char fs_path[512];
-        asset_path("shaders/ribbon.fs", fs_path, sizeof(fs_path));
-        ribbon_shader = LoadShader(NULL, fs_path);
-    }
-    return (ribbon_shader.id > 0) ? &ribbon_shader : NULL;
-}
-
 /* Directional trail color for one sample. */
 static Color trail_dir_color(const vehicle_t *v, int idx, float age, const theme_t *theme)
 {
@@ -72,125 +57,230 @@ static Color trail_dir_color(const vehicle_t *v, int idx, float age, const theme
     return c;
 }
 
-/* Trail lines (modes 1 and 3), drawn as camera-facing strips — GL lines
- * cap at 1 px. */
-static void draw_trail_thick_line(const vehicle_t *v, const theme_t *theme,
-                                  Vector3 cam_pos, int trail_mode)
+/* ── Trails kept on the graphics card ──
+ * one vertex per sample, a segment is one instance that reads two neighbors
+ * dir holds the direction into the sample for a line and the cross-section axis for a ribbon */
+typedef struct { Vector3 pos, dir; Color col; float seq, speed, accel; } trail_vert_t;
+#define TRAIL_VERT_BYTES ((int)sizeof(trail_vert_t))
+#define TRAIL_GPU_CAP_MIN 1024   // samples in a new buffer, doubled as the trail grows
+
+static Shader trail_shader = {0};
+static int trail_loc[14];
+static int trail_corner_loc;
+static unsigned int trail_corner_vbo;   // the six corners of a segment, shared by every trail
+static bool trail_shader_tried = false;
+
+static bool trail_shader_ready(void)
 {
-    int start = (v->trail_count < v->trail_capacity) ? 0 : v->trail_head;
+    if (!trail_shader_tried) {
+        trail_shader_tried = true;
+        char vs_path[512], fs_path[512];
+        asset_path("shaders/trail.vs", vs_path, sizeof(vs_path));
+        asset_path("shaders/trail.fs", fs_path, sizeof(fs_path));
+        trail_shader = LoadShader(vs_path, fs_path);
+        static const char *attr[8] = { "trailPosA", "trailDirA", "trailColorA", "trailDataA",
+                                       "trailPosB", "trailDirB", "trailColorB", "trailDataB" };
+        for (int i = 0; i < 8; i++) trail_loc[i] = rlGetLocationAttrib(trail_shader.id, attr[i]);
+        trail_corner_loc = rlGetLocationAttrib(trail_shader.id, "vertexPosition");
+        trail_loc[8] = GetShaderLocation(trail_shader, "mvp");
+        trail_loc[9] = GetShaderLocation(trail_shader, "camPos");
+        trail_loc[10] = GetShaderLocation(trail_shader, "flatColor");
+        trail_loc[11] = GetShaderLocation(trail_shader, "fade");
+        trail_loc[12] = GetShaderLocation(trail_shader, "ribbon");
+        trail_loc[13] = GetShaderLocation(trail_shader, "thermal");
+    }
+    for (int i = 0; i < 8; i++) if (trail_loc[i] < 0) return false;
+    return trail_corner_loc >= 0;
+}
+
+static void trail_gpu_free(vehicle_t *v)
+{
+    if (v->trail_vao) rlUnloadVertexArray(v->trail_vao);
+    if (v->trail_vbo) rlUnloadVertexBuffer(v->trail_vbo);
+    v->trail_vao = v->trail_vbo = 0;
+    v->trail_gpu_cap = v->trail_gpu_count = 0;
+}
+
+// ribbon cross-section axis for travel along dir: across the wings, banked by roll
+static Vector3 ribbon_axis(Vector3 dir, float roll_deg, Vector3 carried)
+{
+    Vector3 lat = Vector3CrossProduct(dir, (Vector3){0, 1, 0});
+    float ll = Vector3Length(lat);
+    if (ll > 0.05f) {
+        lat = Vector3Scale(lat, 1.0f / ll);
+        Vector3 vup = Vector3CrossProduct(lat, dir);
+        float rr = roll_deg * DEG2RAD;
+        Vector3 axis = Vector3Add(Vector3Scale(lat, cosf(rr)), Vector3Scale(vup, sinf(rr)));
+        return Vector3DotProduct(axis, carried) < 0.0f ? Vector3Negate(axis) : axis;
+    }
+    // near-vertical flight carries the last axis
+    Vector3 axis = Vector3Subtract(carried, Vector3Scale(dir, Vector3DotProduct(carried, dir)));
+    if (Vector3Length(axis) < 0.001f) axis = Vector3CrossProduct(dir, (Vector3){0, 0, 1});
+    return Vector3Length(axis) < 0.001f ? carried : Vector3Normalize(axis);
+}
+
+// speed change per second into sample idx, 0 at the oldest sample
+static float trail_accel(const vehicle_t *v, int idx)
+{
+    int cap = v->trail_capacity;
+    if (idx == ((v->trail_count < cap) ? 0 : v->trail_head)) return 0.0f;
+    int prev = (idx - 1 + cap) % cap;
+    float dt = v->trail_time[idx] - v->trail_time[prev];
+    return dt > 0.0001f ? (v->trail_speed[idx] - v->trail_speed[prev]) / dt : 0.0f;
+}
+
+// the vertex of sample idx, numbered seq, first has no sample before it
+static trail_vert_t trail_sample(vehicle_t *v, const theme_t *theme, int idx, float seq, bool first)
+{
+    Vector3 dir = v->trail_gpu_dir;
+    if (!first) {
+        Vector3 seg = Vector3Subtract(v->trail[idx], v->trail[(idx - 1 + v->trail_capacity) % v->trail_capacity]);
+        float len = Vector3Length(seg);
+        if (len > 0.001f) {
+            dir = Vector3Scale(seg, 1.0f / len);
+            if (v->trail_gpu_ribbon) dir = ribbon_axis(dir, v->trail_roll[idx], v->trail_gpu_dir);
+        }
+    }
+    Color c = v->trail_gpu_ribbon ? (Color){0} : trail_dir_color(v, idx, 1.0f, theme);
+    v->trail_gpu_dir = dir;
+    return (trail_vert_t){ v->trail[idx], dir, c, seq, v->trail_speed[idx], trail_accel(v, idx) };
+}
+
+// slot 0 is repeated past the ring so the segment across the wrap has both ends
+static void trail_put(vehicle_t *v, int slot, const trail_vert_t *vert, int n)
+{
+    rlUpdateVertexBuffer(v->trail_vbo, vert, n * TRAIL_VERT_BYTES, slot * TRAIL_VERT_BYTES);
+    if (slot == 0 && n > 0) rlUpdateVertexBuffer(v->trail_vbo, vert, TRAIL_VERT_BYTES, v->trail_gpu_cap * TRAIL_VERT_BYTES);
+}
+
+// uploads the samples added since the last sync, or the whole trail after a seek, a theme change or a switch between line and ribbon
+static void trail_gpu_sync(vehicle_t *v, const theme_t *theme, bool ribbon)
+{
+    int cap = v->trail_capacity, start = (v->trail_count < cap) ? 0 : v->trail_head;
+    int added = (v->trail_head - v->trail_gpu_head + cap) % cap;
+    int want = v->trail_gpu_count + added < cap ? v->trail_gpu_count + added : cap;
+    bool rebuild = !v->trail_vbo || v->trail_gpu_theme != theme || v->trail_gpu_ribbon != ribbon || v->trail_count != want
+                || v->trail_count > v->trail_gpu_cap
+                || (v->trail_gpu_count > 0 && !Vector3Equals(v->trail_gpu_last, v->trail[(v->trail_gpu_head - 1 + cap) % cap]));
+
+    if (rebuild) {
+        int need = v->trail_gpu_cap > TRAIL_GPU_CAP_MIN ? v->trail_gpu_cap : TRAIL_GPU_CAP_MIN;
+        while (need < v->trail_count) need *= 2;
+        if (need > cap) need = cap;
+        if (need != v->trail_gpu_cap || !v->trail_vbo) {
+            trail_gpu_free(v);
+            v->trail_vao = rlLoadVertexArray();
+            rlEnableVertexArray(v->trail_vao);
+            if (!trail_corner_vbo) {
+                // end of the segment (0 or 1), side of the strip (-1 or 1)
+                static const float corner[12] = { 0, 1,  0, -1,  1, 1,  0, -1,  1, -1,  1, 1 };
+                trail_corner_vbo = rlLoadVertexBuffer(corner, sizeof(corner), false);
+            }
+            rlEnableVertexBuffer(trail_corner_vbo);
+            rlSetVertexAttribute(trail_corner_loc, 2, RL_FLOAT, false, 0, 0);
+            rlEnableVertexAttribute(trail_corner_loc);
+            // the ring, the repeat of slot 0, and two vertices from the newest sample to the vehicle
+            v->trail_vbo = rlLoadVertexBuffer(NULL, (need + 3) * TRAIL_VERT_BYTES, true);
+            for (int i = 0; i < 8; i++) {
+                rlEnableVertexAttribute(trail_loc[i]);
+                rlSetVertexAttributeDivisor(trail_loc[i], 1);
+            }
+            rlDisableVertexBuffer();
+            rlDisableVertexArray();
+            v->trail_gpu_cap = need;
+        }
+        v->trail_gpu_dir = (Vector3){0};
+        v->trail_gpu_ribbon = ribbon;
+        trail_vert_t *all = (trail_vert_t *)malloc((size_t)(v->trail_count + 1) * TRAIL_VERT_BYTES);
+        for (int i = 0; i < v->trail_count; i++) {
+            int idx = (start + i) % cap;
+            all[idx] = trail_sample(v, theme, idx, (float)i, i == 0);
+        }
+        trail_put(v, 0, all, v->trail_count);
+        free(all);
+        v->trail_gpu_seq = (float)v->trail_count;
+        v->trail_gpu_theme = theme;
+    } else {
+        for (int k = 0; k < added; k++) {
+            int idx = (v->trail_gpu_head + k) % cap;
+            v->trail_gpu_seq += 1.0f;
+            trail_vert_t s = trail_sample(v, theme, idx, v->trail_gpu_seq - 1.0f, v->trail_gpu_count + k == 0);
+            trail_put(v, idx, &s, 1);
+        }
+    }
+    v->trail_gpu_head = v->trail_head;
+    if (v->trail_count > 0) v->trail_gpu_last = v->trail[(v->trail_head - 1 + cap) % cap];
+    v->trail_gpu_count = v->trail_count;
+}
+
+// draws count segments, the first from slot to slot + 1
+static void trail_draw_range(const vehicle_t *v, int slot, int count)
+{
+    int at = slot * TRAIL_VERT_BYTES;
+    rlEnableVertexBuffer(v->trail_vbo);
+    for (int e = 0; e < 2; e++, at += TRAIL_VERT_BYTES) {
+        rlSetVertexAttribute(trail_loc[e*4 + 0], 3, RL_FLOAT, false, TRAIL_VERT_BYTES, at);
+        rlSetVertexAttribute(trail_loc[e*4 + 1], 3, RL_FLOAT, false, TRAIL_VERT_BYTES, at + 12);
+        rlSetVertexAttribute(trail_loc[e*4 + 2], 4, RL_UNSIGNED_BYTE, true, TRAIL_VERT_BYTES, at + 24);
+        rlSetVertexAttribute(trail_loc[e*4 + 3], 3, RL_FLOAT, false, TRAIL_VERT_BYTES, at + 28);
+    }
+    rlDrawVertexArrayInstanced(0, 6, count);
+}
+
+static void draw_trail_buffered(vehicle_t *v, const theme_t *theme, Vector3 cam_pos, int trail_mode)
+{
+    bool ribbon = trail_mode == 2;
+    trail_gpu_sync(v, theme, ribbon);
+    int cap = v->trail_capacity, n = v->trail_count - 1;
+    if (n < 1) return;
+    int first = (v->trail_count < cap) ? 0 : v->trail_head;
+    int run = first + n > cap ? cap - first : n;
 
     rlDrawRenderBatchActive();
     rlDisableBackfaceCulling();
     rlDisableDepthMask();
-    rlBegin(RL_TRIANGLES);
-
-    Vector3 perp = {0};
-    bool have_perp = false;
-    Vector3 last_p = {0}, last_l = {0}, last_r = {0};
-    Color last_c = {0};
-    float last_hw = 0.0f;
-    bool have_point = false, have_xsec = false;
-
-    int i = 0;
-    while (i < v->trail_count) {
-        int idx = (start + i) % v->trail_capacity;
-        Vector3 p = v->trail[idx];
-
-        if (have_point) {
-            Vector3 seg = { p.x - last_p.x, p.y - last_p.y, p.z - last_p.z };
-            float seg_len = sqrtf(seg.x*seg.x + seg.y*seg.y + seg.z*seg.z);
-            if (seg_len < 0.001f) { i++; continue; }  // duplicate sample
-            Vector3 dir = { seg.x/seg_len, seg.y/seg_len, seg.z/seg_len };
-            Vector3 to_cam = { cam_pos.x - p.x, cam_pos.y - p.y, cam_pos.z - p.z };
-            Vector3 bp = Vector3CrossProduct(dir, to_cam);
-            float plen = Vector3Length(bp);
-            if (plen < 0.001f) {
-                // Path aims straight at the camera: keep the previous frame
-                if (!have_perp) { i++; continue; }
-            } else {
-                bp = Vector3Scale(bp, 1.0f / plen);
-                // keep sign consistent
-                if (have_perp && (bp.x*perp.x + bp.y*perp.y + bp.z*perp.z) < 0.0f)
-                    bp = Vector3Scale(bp, -1.0f);
-                perp = bp;
-                have_perp = true;
-            }
+    rlEnableShader(trail_shader.id);
+    rlSetUniformMatrix(trail_loc[8], MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection()));
+    float cam[3] = { cam_pos.x, cam_pos.y, cam_pos.z };
+    float flat[4] = { v->color.r / 255.0f, v->color.g / 255.0f, v->color.b / 255.0f, trail_mode == 1 ? 0.0f : 1.0f };
+    float newest = (trail_mode == 1 ? theme->trail_forward.a : 200) / 255.0f * v->ghost_alpha;
+    float fade[3] = { v->trail_gpu_seq - (float)v->trail_count, 1.0f / (float)v->trail_count, newest };
+    // on, top speed, half width at rest, half width added at top speed
+    float rib[4] = { ribbon ? 1.0f : 0.0f, v->trail_speed_max > 1.0f ? v->trail_speed_max : 1.0f,
+                     s_curtain_on ? 0.04f : 0.02f, s_curtain_on ? 0.0f : v->model_scale * 0.25f };
+    rlSetUniform(trail_loc[9], cam, RL_SHADER_UNIFORM_VEC3, 1);
+    rlSetUniform(trail_loc[10], flat, RL_SHADER_UNIFORM_VEC4, 1);
+    rlSetUniform(trail_loc[11], fade, RL_SHADER_UNIFORM_VEC3, 1);
+    rlSetUniform(trail_loc[12], rib, RL_SHADER_UNIFORM_VEC4, 1);
+    if (ribbon) {
+        float ramp[21];
+        for (int k = 0; k < 7; k++) {
+            ramp[k*3 + 0] = theme->thermal[k].r / 255.0f;
+            ramp[k*3 + 1] = theme->thermal[k].g / 255.0f;
+            ramp[k*3 + 2] = theme->thermal[k].b / 255.0f;
         }
-
-        float age = (float)i / (float)v->trail_count;
-        Color c = (trail_mode == 1)
-            ? trail_dir_color(v, idx, age, theme)
-            : (Color){ v->color.r, v->color.g, v->color.b,
-                     (unsigned char)(age * 200 * v->ghost_alpha) };
-
-        // ~2.5 px on screen, clamped
-        float dx = cam_pos.x - p.x, dy = cam_pos.y - p.y, dz = cam_pos.z - p.z;
-        float dist = sqrtf(dx*dx + dy*dy + dz*dz);
-        float hw = dist * 0.0014f;
-        if (hw < 0.012f) hw = 0.012f;
-        if (hw > 1.0f) hw = 1.0f;
-
-        if (have_point && have_perp) {
-            if (!have_xsec) {
-                last_l = (Vector3){ last_p.x + perp.x*last_hw,
-                                  last_p.y + perp.y*last_hw,
-                                  last_p.z + perp.z*last_hw };
-                last_r = (Vector3){ last_p.x - perp.x*last_hw,
-                                  last_p.y - perp.y*last_hw,
-                                  last_p.z - perp.z*last_hw };
-                have_xsec = true;
-            }
-            Vector3 l = { p.x + perp.x*hw, p.y + perp.y*hw, p.z + perp.z*hw };
-            Vector3 r = { p.x - perp.x*hw, p.y - perp.y*hw, p.z - perp.z*hw };
-
-            rlColor4ub(last_c.r, last_c.g, last_c.b, last_c.a);
-            rlVertex3f(last_l.x, last_l.y, last_l.z);
-            rlVertex3f(last_r.x, last_r.y, last_r.z);
-            rlColor4ub(c.r, c.g, c.b, c.a);
-            rlVertex3f(l.x, l.y, l.z);
-
-            rlColor4ub(last_c.r, last_c.g, last_c.b, last_c.a);
-            rlVertex3f(last_r.x, last_r.y, last_r.z);
-            rlColor4ub(c.r, c.g, c.b, c.a);
-            rlVertex3f(r.x, r.y, r.z);
-            rlVertex3f(l.x, l.y, l.z);
-
-            last_l = l; last_r = r;
-        }
-
-        last_p = p; last_c = c; last_hw = hw;
-        have_point = true;
-
-        int skip = trail_lod_skip(p, p, cam_pos);
-        int next = i + 1 + skip;
-        if (next > v->trail_count - 1 && i < v->trail_count - 1)
-            next = v->trail_count - 1;
-        i = next;
+        rlSetUniform(trail_loc[13], ramp, RL_SHADER_UNIFORM_VEC3, 7);
     }
-
-    if (have_xsec) {
-        Vector3 seg = { v->position.x - last_p.x, v->position.y - last_p.y,
-                        v->position.z - last_p.z };
-        float seg_len = sqrtf(seg.x*seg.x + seg.y*seg.y + seg.z*seg.z);
-        if (seg_len > 0.001f && seg_len < 2.0f) {
-            Vector3 l = { v->position.x + perp.x*last_hw,
-                          v->position.y + perp.y*last_hw,
-                          v->position.z + perp.z*last_hw };
-            Vector3 r = { v->position.x - perp.x*last_hw,
-                          v->position.y - perp.y*last_hw,
-                          v->position.z - perp.z*last_hw };
-            rlColor4ub(last_c.r, last_c.g, last_c.b, last_c.a);
-            rlVertex3f(last_l.x, last_l.y, last_l.z);
-            rlVertex3f(last_r.x, last_r.y, last_r.z);
-            rlVertex3f(l.x, l.y, l.z);
-            rlVertex3f(last_r.x, last_r.y, last_r.z);
-            rlVertex3f(r.x, r.y, r.z);
-            rlVertex3f(l.x, l.y, l.z);
-        }
+    // the segment past the ring runs from the newest sample to the vehicle
+    int last = (v->trail_head - 1 + cap) % cap;
+    Vector3 tip = Vector3Subtract(v->position, v->trail[last]);
+    float tip_len = Vector3Length(tip);
+    bool tip_on = tip_len > 0.001f && tip_len < 2.0f;
+    if (tip_on) {
+        Vector3 dir = ribbon ? v->trail_gpu_dir : Vector3Scale(tip, 1.0f / tip_len);
+        trail_vert_t end[2] = { { v->trail[last], dir, trail_dir_color(v, last, 1.0f, theme), v->trail_gpu_seq - 1.0f,
+                                  v->trail_speed[last], trail_accel(v, last) } };
+        end[1] = end[0];
+        end[1].pos = v->position;
+        rlUpdateVertexBuffer(v->trail_vbo, end, 2 * TRAIL_VERT_BYTES, (v->trail_gpu_cap + 1) * TRAIL_VERT_BYTES);
     }
-    rlEnd();
-
-    rlDrawRenderBatchActive();
+    rlEnableVertexArray(v->trail_vao);
+    trail_draw_range(v, first, run);
+    if (n - run > 0) trail_draw_range(v, 0, n - run);
+    if (tip_on) trail_draw_range(v, v->trail_gpu_cap + 1, 1);
+    rlDisableVertexBuffer();
+    rlDisableVertexArray();
+    rlDisableShader();
     rlEnableBackfaceCulling();
     rlEnableDepthMask();
 }
@@ -998,183 +1088,8 @@ void vehicle_draw(vehicle_t *v, const theme_t *theme, bool selected,
     if (v->ghost_alpha < 1.0f) rlEnableDepthMask();
 
     // Draw path trail (mode 1), speed ribbon (mode 2), or drone color (mode 3)
-    if (trail_mode > 0 && v->trail_count > 1) {
-        int start = (v->trail_count < v->trail_capacity)
-            ? 0
-            : v->trail_head;
-
-      if (trail_mode == 1) {
-        // ── Normal directional trail (constant-width line) ──
-        draw_trail_thick_line(v, theme, cam_pos, 1);
-      } else if (trail_mode == 3) {
-        // ── Drone-color trail: solid vehicle color with age fade ──
-        draw_trail_thick_line(v, theme, cam_pos, 3);
-      } else {
-        // ── Speed ribbon trail (mode 2) ──
-        // LOD decimates points but keeps the survivors connected.
-        float max_speed = v->trail_speed_max > 1.0f ? v->trail_speed_max : 1.0f;
-        float max_half_w = v->model_scale * 0.25f;
-        float min_half_w = 0.02f;
-
-        rlDrawRenderBatchActive();
-        rlDisableBackfaceCulling();   // one winding, visible from both sides
-        rlDisableDepthMask();         // translucent: test depth, don't write it
-        Shader *rs = ribbon_shader_get();
-        if (rs) {
-            static int loc_thermal = -1;
-            if (loc_thermal < 0) loc_thermal = GetShaderLocation(*rs, "thermal");
-            float ramp[21];
-            for (int k = 0; k < 7; k++) {
-                ramp[k*3 + 0] = theme->thermal[k].r / 255.0f;
-                ramp[k*3 + 1] = theme->thermal[k].g / 255.0f;
-                ramp[k*3 + 2] = theme->thermal[k].b / 255.0f;
-            }
-            SetShaderValueV(*rs, loc_thermal, ramp, SHADER_UNIFORM_VEC3, 7);
-            rlSetShader(rs->id, rs->locs);
-        }
-
-        rlBegin(RL_TRIANGLES);
-        Vector3 perp = {0};
-        Vector3 last_p = {0}, last_l = {0}, last_r = {0};
-        Color last_c = {0};
-        float last_spd = 0.0f, last_time = 0.0f, last_hw = 0.0f, last_heat = 0.0f;
-        bool have_point = false;   // a previous accepted point exists
-        bool have_xsec = false;    // ...and its cross-section has been placed
-
-        int i = 0;
-        while (i < v->trail_count) {
-            int idx = (start + i) % v->trail_capacity;
-            Vector3 p = v->trail[idx];
-            float spd = v->trail_speed[idx];
-            float ptime = v->trail_time[idx];
-
-            if (have_point) {
-                Vector3 seg = { p.x - last_p.x, p.y - last_p.y, p.z - last_p.z };
-                float seg_len = sqrtf(seg.x*seg.x + seg.y*seg.y + seg.z*seg.z);
-                if (seg_len < 0.001f) { i++; continue; }  // duplicate sample
-                Vector3 dir = { seg.x/seg_len, seg.y/seg_len, seg.z/seg_len };
-
-                Vector3 lat = Vector3CrossProduct(dir, (Vector3){0, 1, 0});
-                float ll = Vector3Length(lat);
-                if (ll > 0.05f) {
-                    // ribbon lies across the wings, banked by recorded roll
-                    lat = Vector3Scale(lat, 1.0f/ll);
-                    Vector3 vup = Vector3CrossProduct(lat, dir);
-                    float rr = v->trail_roll[idx] * DEG2RAD;
-                    Vector3 np = { lat.x*cosf(rr) + vup.x*sinf(rr),
-                                   lat.y*cosf(rr) + vup.y*sinf(rr),
-                                   lat.z*cosf(rr) + vup.z*sinf(rr) };
-                    if ((np.x*perp.x + np.y*perp.y + np.z*perp.z) < 0.0f)
-                        np = Vector3Scale(np, -1.0f);
-                    perp = np;
-                } else {
-                    // near-vertical flight: carry the previous frame
-                    float d = perp.x*dir.x + perp.y*dir.y + perp.z*dir.z;
-                    perp.x -= dir.x * d; perp.y -= dir.y * d; perp.z -= dir.z * d;
-                    float plen = sqrtf(perp.x*perp.x + perp.y*perp.y + perp.z*perp.z);
-                    if (plen < 0.001f) {
-                        perp = Vector3CrossProduct(dir, (Vector3){0, 0, 1});
-                        plen = Vector3Length(perp);
-                        if (plen < 0.001f) { i++; continue; }
-                    }
-                    perp.x /= plen; perp.y /= plen; perp.z /= plen;
-                }
-            }
-
-            // Width and color belong to the point, not the segment
-            float sn = spd / max_speed;
-            if (sn > 1.0f) sn = 1.0f;
-            // fixed width while the curtain is up
-            float hw = s_curtain_on ? min_half_w * 2.0f
-                                    : min_half_w + powf(sn, 2.0f) * max_half_w;
-
-            float dt = ptime - last_time;
-            float accel = (have_point && dt > 0.0001f) ? (spd - last_spd) / dt : 0.0f;
-            float accel_shift = accel / 40.0f;
-            if (accel_shift > 0.15f) accel_shift = 0.15f;
-            if (accel_shift < -0.15f) accel_shift = -0.15f;
-            float heat = sn + accel_shift;
-            if (heat > 1.0f) heat = 1.0f;
-            if (heat < 0.0f) heat = 0.0f;
-
-            float age = (float)i / (float)v->trail_count;
-            Color c = theme_heat_color(theme, heat, (unsigned char)(age * 200));
-            c.a = (unsigned char)(c.a * v->ghost_alpha);
-
-            if (have_point) {
-                if (!have_xsec) {
-                    // first point's cross-section
-                    last_l = (Vector3){ last_p.x + perp.x*last_hw,
-                                      last_p.y + perp.y*last_hw,
-                                      last_p.z + perp.z*last_hw };
-                    last_r = (Vector3){ last_p.x - perp.x*last_hw,
-                                      last_p.y - perp.y*last_hw,
-                                      last_p.z - perp.z*last_hw };
-                    have_xsec = true;
-                }
-                Vector3 l = { p.x + perp.x*hw, p.y + perp.y*hw, p.z + perp.z*hw };
-                Vector3 r = { p.x - perp.x*hw, p.y - perp.y*hw, p.z - perp.z*hw };
-
-                // texcoord.x = heat, for ribbon.fs
-                rlColor4ub(last_c.r, last_c.g, last_c.b, last_c.a);
-                rlTexCoord2f(last_heat, 0.0f);
-                rlVertex3f(last_l.x, last_l.y, last_l.z);
-                rlVertex3f(last_r.x, last_r.y, last_r.z);
-                rlColor4ub(c.r, c.g, c.b, c.a);
-                rlTexCoord2f(heat, 0.0f);
-                rlVertex3f(l.x, l.y, l.z);
-
-                rlColor4ub(last_c.r, last_c.g, last_c.b, last_c.a);
-                rlTexCoord2f(last_heat, 0.0f);
-                rlVertex3f(last_r.x, last_r.y, last_r.z);
-                rlColor4ub(c.r, c.g, c.b, c.a);
-                rlTexCoord2f(heat, 0.0f);
-                rlVertex3f(r.x, r.y, r.z);
-                rlVertex3f(l.x, l.y, l.z);
-
-                last_l = l; last_r = r;
-            }
-
-            last_p = p; last_c = c; last_spd = spd;
-            last_time = ptime; last_hw = hw; last_heat = heat;
-            have_point = true;
-
-            int skip = trail_lod_skip(p, p, cam_pos);
-            int next = i + 1 + skip;
-            if (next > v->trail_count - 1 && i < v->trail_count - 1)
-                next = v->trail_count - 1;
-            i = next;
-        }
-
-        if (have_xsec) {
-            Vector3 seg = { v->position.x - last_p.x, v->position.y - last_p.y,
-                            v->position.z - last_p.z };
-            float seg_len = sqrtf(seg.x*seg.x + seg.y*seg.y + seg.z*seg.z);
-            if (seg_len > 0.001f && seg_len < 2.0f) {
-                Vector3 l = { v->position.x + perp.x*last_hw,
-                              v->position.y + perp.y*last_hw,
-                              v->position.z + perp.z*last_hw };
-                Vector3 r = { v->position.x - perp.x*last_hw,
-                              v->position.y - perp.y*last_hw,
-                              v->position.z - perp.z*last_hw };
-                rlColor4ub(last_c.r, last_c.g, last_c.b, last_c.a);
-                rlTexCoord2f(last_heat, 0.0f);
-                rlVertex3f(last_l.x, last_l.y, last_l.z);
-                rlVertex3f(last_r.x, last_r.y, last_r.z);
-                rlVertex3f(l.x, l.y, l.z);
-                rlVertex3f(last_r.x, last_r.y, last_r.z);
-                rlVertex3f(r.x, r.y, r.z);
-                rlVertex3f(l.x, l.y, l.z);
-            }
-        }
-        rlEnd();
-
-        rlDrawRenderBatchActive();
-        if (rs) rlSetShader(rlGetShaderIdDefault(), rlGetShaderLocsDefault());
-        rlEnableBackfaceCulling();
-        rlEnableDepthMask();
-      }
-    }
+    if (trail_mode > 0 && v->trail_count > 1 && trail_shader_ready())
+        draw_trail_buffered(v, theme, cam_pos, trail_mode);
 
     // Ground projection (shadow / ring) at Y=0
     if (show_ground_track && v->position.y > 0.1f) {
@@ -1874,6 +1789,7 @@ void vehicle_cleanup(vehicle_t *v) {
     for (int i = 0; i < v->model.materialCount; i++)
         v->model.materials[i].shader.id = rlGetShaderIdDefault();
     UnloadModel(v->model);
+    trail_gpu_free(v);
     free(v->trail);
     free(v->trail_roll);
     free(v->trail_fwd);

@@ -14,6 +14,8 @@ FetchContent_Declare(
     GIT_SHALLOW    TRUE
 )
 FetchContent_MakeAvailable(raylib)
+# raylib sets ES2 for Android whatever GRAPHICS says
+target_compile_definitions(raylib PUBLIC GRAPHICS_API_OPENGL_ES3)
 
 # Hawkeye rendering source subset — no MAVLink/HUD; ULog replay is included so
 # the app can play back .ulg files delivered via VIEW/SEND intents.
