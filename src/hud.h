@@ -69,7 +69,7 @@ typedef struct {
         int drone_idx;
     } ticker[4];
     int ticker_count;
-    int ticker_consumed[16];  // per-drone: last consumed ring head
+    int ticker_consumed[ANNUNC_MAX_VEHICLES];  // per-drone: last consumed ring head
 
     // STATUSTEXT notification toggle
     bool show_notifications;

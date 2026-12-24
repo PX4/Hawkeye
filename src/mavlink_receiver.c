@@ -21,7 +21,7 @@
 #endif
 
 // MAVLink config: use common message set
-// MAVLINK_COMM_NUM_BUFFERS=16 set via CMake for multi-vehicle support
+// MAVLINK_COMM_NUM_BUFFERS=256 set via CMake, one parse channel per vehicle
 #include <mavlink.h>
 
 #define DISCONNECT_TIMEOUT_S 2.0

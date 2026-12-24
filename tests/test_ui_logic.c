@@ -265,6 +265,28 @@ static void test_parse_groups(void)
     printf("  PASS parse_groups\n");
 }
 
+static void test_chord_feed_digit(void)
+{
+    int cv = 0;
+    /* nine vehicles, one digit selects at once */
+    assert(chord_feed_digit(&cv, 5, 9) == 4 && cv == 0);
+    /* sixteen, 1 could be 10 to 16 and 7 could not be anything longer */
+    assert(chord_feed_digit(&cv, 1, 16) == CHORD_PENDING);
+    assert(chord_feed_digit(&cv, 6, 16) == 15 && cv == 0);
+    assert(chord_feed_digit(&cv, 7, 16) == 6);
+    /* 256, three digits reach the last drone and 99 stops at two */
+    assert(chord_feed_digit(&cv, 2, 256) == CHORD_PENDING);
+    assert(chord_feed_digit(&cv, 5, 256) == CHORD_PENDING);
+    assert(chord_feed_digit(&cv, 6, 256) == 255);
+    assert(chord_feed_digit(&cv, 9, 256) == CHORD_PENDING);
+    assert(chord_feed_digit(&cv, 9, 256) == 98);
+    /* no drone 0, and a number past the count drops the digits */
+    assert(chord_feed_digit(&cv, 0, 28) == CHORD_NONE);
+    assert(chord_feed_digit(&cv, 2, 28) == CHORD_PENDING);
+    assert(chord_feed_digit(&cv, 9, 28) == CHORD_NONE && cv == 0);
+    printf("  PASS chord_feed_digit\n");
+}
+
 int main(void)
 {
     printf("apply_vehicle_selection:\n");
@@ -292,6 +314,9 @@ int main(void)
 
     printf("parse_groups:\n");
     test_parse_groups();
+
+    printf("chord_feed_digit:\n");
+    test_chord_feed_digit();
 
     printf("All ui_logic tests passed.\n");
     return 0;

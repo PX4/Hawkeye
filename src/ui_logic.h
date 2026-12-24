@@ -181,4 +181,28 @@ static inline int group_palette_slot(const int *group_of, int i, int slots)
     return (group_of[i] ? group_of[i] - 1 : i) % slots;
 }
 
+/* ── Typing a drone number ────────────────────────────────────────────────── */
+
+#define CHORD_PENDING (-1)  /* another digit could still follow */
+#define CHORD_NONE    (-2)  /* no drone has this number, the digits are dropped */
+
+/*
+ * Add one typed digit to chord_val, the number so far, 0 for none. Returns the
+ * vehicle index as soon as no further digit could name a drone, so with nine
+ * vehicles one digit selects at once and with 256 the digits 2, 5, 6 reach
+ * drone 256. Otherwise returns CHORD_PENDING or CHORD_NONE.
+ */
+static inline int chord_feed_digit(int *chord_val, int digit, int vehicle_count)
+{
+    if (*chord_val == 0 && digit < 1) return CHORD_NONE;
+    *chord_val = *chord_val * 10 + digit;
+    if (*chord_val > vehicle_count) { *chord_val = 0; return CHORD_NONE; }
+    if (*chord_val * 10 > vehicle_count) {
+        int idx = *chord_val - 1;
+        *chord_val = 0;
+        return idx;
+    }
+    return CHORD_PENDING;
+}
+
 #endif /* UI_LOGIC_H */
