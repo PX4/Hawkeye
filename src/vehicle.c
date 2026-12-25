@@ -1006,12 +1006,7 @@ float vehicle_chase_fit_distance(const vehicle_t *v, float px_per_m, float pitch
     return depth / (1.0f + aim_up * sp);
 }
 
-void vehicle_draw(vehicle_t *v, const theme_t *theme, bool selected,
-                  int trail_mode, bool show_ground_track, Vector3 cam_pos,
-                  bool classic_colors) {
-    // Per-mode arm recoloring: front/back arms match trail forward/backward colors
-    // Compute role colors
-    Color role_colors[MAT_ROLE_COUNT] = {0};
+static void model_role_colors(const theme_t *theme, bool classic_colors, Color *role_colors) {
     if (classic_colors) {
         role_colors[MAT_ROLE_FORE] = theme->arm_classic_front;
         role_colors[MAT_ROLE_AFT]  = theme->arm_classic_back;
@@ -1027,14 +1022,103 @@ void vehicle_draw(vehicle_t *v, const theme_t *theme, bool selected,
     role_colors[MAT_ROLE_BODY_MID] = (Color){ 22, 22, 74, 255 };
     role_colors[MAT_ROLE_PROP]     = (Color){ 80, 117, 162, 255 };
     role_colors[MAT_ROLE_MOTOR]    = (Color){ 14, 20, 30, 255 };
-    Matrix base_rot = vehicle_base_rot(v);
-    Matrix rot = QuaternionToMatrix(v->rotation);
+}
+
+static Matrix model_matrix(const vehicle_t *v, Matrix *rot_only) {
     Matrix scale = MatrixScale(v->model_scale, v->model_scale, v->model_scale);
     Matrix trans = MatrixTranslate(v->position.x, v->position.y, v->position.z);
+    *rot_only = MatrixMultiply(vehicle_base_rot(v), QuaternionToMatrix(v->rotation));
+    return MatrixMultiply(MatrixMultiply(scale, *rot_only), trans);
+}
 
-    // Transform = Scale * BaseRot * AttitudeRot * Translation
-    Matrix rot_only = MatrixMultiply(base_rot, rot);
-    v->model.transform = MatrixMultiply(MatrixMultiply(scale, rot_only), trans);
+// ghosts and ID-tinted vehicles take a share of their assigned color
+static Color model_tint_of(const vehicle_t *v) {
+    Color c = WHITE;
+    if (v->ghost_alpha < 1.0f || v->tint_by_id) {
+        float t = v->tint_by_id ? 0.6f : 0.5f;
+        c.r = (unsigned char)(255 * (1.0f - t) + v->color.r * t);
+        c.g = (unsigned char)(255 * (1.0f - t) + v->color.g * t);
+        c.b = (unsigned char)(255 * (1.0f - t) + v->color.b * t);
+    }
+    return c;
+}
+
+#define INSTANCE_MAX 256   // instances per model type in one call, the rest draw one at a time
+
+static Shader instance_shader = {0};
+
+void vehicle_set_instance_shader(Shader shader) { instance_shader = shader; }
+
+void vehicle_draw_models_instanced(vehicle_t *vehicles, int count,
+                                   const theme_t *theme, bool classic_colors) {
+    Shader shader = instance_shader;
+    static Matrix xf[INSTANCE_MAX];
+    static Color tint[INSTANCE_MAX];
+    static unsigned int tint_vbo = 0;
+    int loc_tint = rlGetLocationAttrib(shader.id, "instanceTint");
+    if (loc_tint < 0 || rlGetLocationAttrib(shader.id, "instanceTransform") < 0) return;
+    Color role_colors[MAT_ROLE_COUNT] = {0};
+    model_role_colors(theme, classic_colors, role_colors);
+
+    bool any_ghost = false;
+    for (int i = 0; i < count; i++)
+        if (vehicles[i].active && vehicles[i].ghost_alpha < 1.0f) any_ghost = true;
+    int min_n = any_ghost ? 1 : 2;
+
+    // opaque vehicles first, then ghosts with depth writes off
+    for (int pass = 0; pass < (any_ghost ? 2 : 1); pass++)
+    for (int m = 0; m < vehicle_model_count; m++) {
+        vehicle_t *first = NULL;
+        int n = 0;
+        for (int i = 0; i < count && n < INSTANCE_MAX; i++) {
+            vehicle_t *v = &vehicles[i];
+            if (!v->active || v->model_idx != m || (v->ghost_alpha < 1.0f) != (pass == 1)) continue;
+            if (!first) first = v;
+            Matrix rot_only;
+            xf[n] = model_matrix(v, &rot_only);
+            tint[n] = model_tint_of(v);
+            tint[n++].a = (unsigned char)(255 * v->ghost_alpha);
+            v->model_batched = true;
+        }
+        if (n < min_n) { if (first) first->model_batched = false; continue; }
+
+        if (!tint_vbo) tint_vbo = rlLoadVertexBuffer(tint, sizeof(tint), true);
+        else rlUpdateVertexBuffer(tint_vbo, tint, n * (int)sizeof(Color), 0);
+
+        if (pass == 1) rlDisableDepthMask();
+        // every vehicle of a type carries the same meshes, so the first one's stand for all
+        for (int mi = 0; mi < first->model.meshCount; mi++) {
+            Mesh mesh = first->model.meshes[mi];
+            Material mat = first->model.materials[first->model.meshMaterial[mi]];
+            mat.shader = shader;
+            Color orig = mat.maps[MATERIAL_MAP_DIFFUSE].color;
+            if (first->mesh_roles && mi < first->mesh_roles_count) {
+                mat_role_t role = first->mesh_roles[mi];
+                if (role > 0 && role < MAT_ROLE_COUNT) mat.maps[MATERIAL_MAP_DIFFUSE].color = role_colors[role];
+            }
+            rlEnableVertexArray(mesh.vaoId);
+            rlEnableVertexBuffer(tint_vbo);
+            rlSetVertexAttribute(loc_tint, 4, RL_UNSIGNED_BYTE, true, 0, 0);
+            rlSetVertexAttributeDivisor(loc_tint, 1);
+            rlEnableVertexAttribute(loc_tint);
+            rlDisableVertexBuffer();
+            rlDisableVertexArray();
+            DrawMeshInstanced(mesh, mat, xf, n);
+            mat.maps[MATERIAL_MAP_DIFFUSE].color = orig;
+        }
+        if (pass == 1) rlEnableDepthMask();
+    }
+}
+
+void vehicle_draw(vehicle_t *v, const theme_t *theme, bool selected,
+                  int trail_mode, bool show_ground_track, Vector3 cam_pos,
+                  bool classic_colors) {
+    // Per-mode arm recoloring: front/back arms match trail forward/backward colors
+    // Compute role colors
+    Color role_colors[MAT_ROLE_COUNT] = {0};
+    model_role_colors(theme, classic_colors, role_colors);
+    Matrix rot_only;
+    v->model.transform = model_matrix(v, &rot_only);
 
     // Set normal matrix (rotation only, no scale/translation) before drawing
     if (v->loc_matNormal >= 0) {
@@ -1047,16 +1131,11 @@ void vehicle_draw(vehicle_t *v, const theme_t *theme, bool selected,
     }
 
     if (v->ghost_alpha < 1.0f) rlDisableDepthMask();
-    // Ghost drones get a 50% tint of their assigned color
-    Color model_tint = WHITE;
-    if (v->ghost_alpha < 1.0f || v->tint_by_id) {
-        float t = v->tint_by_id ? 0.6f : 0.5f;
-        model_tint.r = (unsigned char)(255 * (1.0f - t) + v->color.r * t);
-        model_tint.g = (unsigned char)(255 * (1.0f - t) + v->color.g * t);
-        model_tint.b = (unsigned char)(255 * (1.0f - t) + v->color.b * t);
-    }
+    Color model_tint = model_tint_of(v);
     // Draw meshes individually with per-mesh role coloring
-    for (int mi = 0; mi < v->model.meshCount; mi++) {
+    bool batched = v->model_batched;
+    v->model_batched = false;
+    for (int mi = 0; !batched && mi < v->model.meshCount; mi++) {
         int mat_idx = v->model.meshMaterial[mi];
         Material mat = v->model.materials[mat_idx];
 

@@ -138,6 +138,7 @@ typedef struct {
     int loc_matNormal;       // shader uniform for normal matrix
     float ghost_alpha;       // 1.0 = fully opaque, 0.35 = ghost
     bool  tint_by_id;        // the model is tinted toward color at full opacity
+    bool  model_batched;     // the model is already drawn this frame by the instanced pass
     int   loc_ghost_alpha;   // shader uniform location for ghostAlpha
 } vehicle_t;
 
@@ -165,6 +166,11 @@ void vehicle_update(vehicle_t *v, const hil_state_t *state, const home_position_
 
 // trail_mode: 0=off, 1=normal trail, 2=speed ribbon
 // classic_colors: false = modern (yellow/purple), true = classic (red/blue)
+// Draw the models of opaque vehicles, one instanced call per mesh of each model type.
+// vehicle_draw then skips the model of a vehicle drawn here.
+void vehicle_draw_models_instanced(vehicle_t *vehicles, int count,
+                                   const theme_t *theme, bool classic_colors);
+void vehicle_set_instance_shader(Shader shader);
 void vehicle_draw(vehicle_t *v, const theme_t *theme, bool selected,
                   int trail_mode, bool show_ground_track, Vector3 cam_pos,
                   bool classic_colors);

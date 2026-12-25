@@ -1020,6 +1020,7 @@ int main(int argc, char *argv[]) {
             BeginMode3D(scene.camera);
                 scene_draw(&scene);
                 int draw_count = active ? g_source_count : 1;
+                vehicle_draw_models_instanced(vehicles, draw_count, scene.theme, /*classic_colors=*/false);
                 for (int i = 0; i < draw_count; i++) {
                     vehicle_draw(&vehicles[i], scene.theme,
                                  /*selected=*/i == g_selected,
