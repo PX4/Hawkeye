@@ -1283,14 +1283,21 @@ Color vehicle_marker_color(float roll, float fwd, float lat, float vert, float t
         return theme_heat_color(theme, heat, 255);
     }
 
-    // Base is the six direction slots summed, so a hover sits near white or near black per theme
+    // Base is the six direction slots mixed like light on a dark ground and like ink on a light one,
+    // so a hover sits near white or near black per theme
     Color slots[6] = { theme->trail_forward, theme->trail_backward, theme->trail_climb,
                        theme->trail_descend, theme->trail_roll_pos, theme->trail_roll_neg };
+    bool ink = theme->ground.r + theme->ground.g + theme->ground.b > 382;
     float br = 0.0f, bg = 0.0f, bb = 0.0f;
-    for (int i = 0; i < 6; i++) { br += slots[i].r; bg += slots[i].g; bb += slots[i].b; }
+    for (int i = 0; i < 6; i++) {
+        br += ink ? 255 - slots[i].r : slots[i].r;
+        bg += ink ? 255 - slots[i].g : slots[i].g;
+        bb += ink ? 255 - slots[i].b : slots[i].b;
+    }
     if (br > 255.0f) br = 255.0f;
     if (bg > 255.0f) bg = 255.0f;
     if (bb > 255.0f) bb = 255.0f;
+    if (ink) { br = 255.0f - br; bg = 255.0f - bg; bb = 255.0f - bb; }
 
     // Three translation axes on one scale, sign picks the slot, weights average
     float axis[3] = { fwd, lat, vert };
