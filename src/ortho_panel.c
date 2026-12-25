@@ -204,12 +204,22 @@ void ortho_panel_render(ortho_panel_t *op, const vehicle_t *vehicles,
 {
     Color bg_col = op->tactical ? ColorAlpha(theme->hud_bg, 1.0f) : theme->sky;
 
+    if (!op->visible) return;
+
     for (int v = 0; v < ORTHO_VIEW_COUNT; v++) {
+        // the tactical insets show the front and side views only
+        if (op->tactical && v == 0) continue;
+        Vector3 c = op->cameras[v].target;
+        float span = op->cameras[v].fovy;
         BeginTextureMode(op->targets[v]);
             ClearBackground(bg_col);
             BeginMode3D(op->cameras[v]);
                 // Draw vehicle models only (trail_mode=0, no trails in 3D)
                 for (int i = 0; i < vehicle_count; i++) {
+                    // skip a vehicle more than one span from the view center on either view axis
+                    Vector3 d = Vector3Subtract(vehicles[i].position, c);
+                    float du = fabsf(v == 2 ? d.z : d.x), dv = fabsf(v == 0 ? d.z : d.y);
+                    if (du > span || dv > span) continue;
                     if (vehicles[i].active || vehicle_count == 1) {
                         vehicle_draw((vehicle_t *)&vehicles[i], theme, i == selected,
                                      0, false, op->cameras[v].position, false);

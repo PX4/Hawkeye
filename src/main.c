@@ -1319,7 +1319,7 @@ int main(int argc, char *argv[]) {
         }
 
         // Render ortho views to textures (before main BeginDrawing)
-        // Always render when tactical HUD is active (radar uses top-down data)
+        // The tactical radar reads the span, so the update runs whenever the tactical HUD is up
         if (ortho.visible || hud.mode == HUD_TACTICAL) {
             ortho_panel_update(&ortho, group_pos);
             ortho.tactical = hud.mode == HUD_TACTICAL;
