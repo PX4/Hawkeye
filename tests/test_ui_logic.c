@@ -287,6 +287,34 @@ static void test_chord_feed_digit(void)
     printf("  PASS chord_feed_digit\n");
 }
 
+static void test_help_row_lit(void)
+{
+    unsigned live1 = help_state(false, 0, 1, false, false, false);
+    unsigned replay2 = help_state(true, 2, 2, true, false, false);
+    assert(live1 == HELP_LIVE);
+    assert(replay2 == (HELP_REPLAY | HELP_MULTI | HELP_MULTI_FILE | HELP_TACTICAL));
+    assert(help_row_lit(0, 0, live1, 0));
+    assert(!help_row_lit(HELP_REPLAY, 0, live1, 0));
+    assert(help_row_lit(HELP_REPLAY | HELP_MULTI, 0, replay2, 0));
+    assert(!help_row_lit(HELP_MULTI | HELP_LIVE, 0, replay2, 0));
+    // holding Shift keeps Shift rows and Ctrl+Shift rows lit, and dims the rest
+    assert(help_row_lit(0, HELP_SHIFT, live1, HELP_SHIFT));
+    assert(help_row_lit(0, HELP_SHIFT | HELP_CTRL, live1, HELP_SHIFT));
+    assert(!help_row_lit(0, 0, live1, HELP_SHIFT));
+    assert(!help_row_lit(0, HELP_SHIFT, live1, HELP_SHIFT | HELP_CTRL));
+    assert(help_text_match("Pause / resume", ""));
+    assert(help_text_match("Pause / resume", "RESU"));
+    assert(help_text_match("Sh+T", "sh+t"));
+    assert(!help_text_match("Pause", "pauses"));
+    assert(!help_text_match("", "a"));
+    assert(help_words_match("Scroll", "Distance / field of view", "zoom in out", "zoom in"));
+    assert(help_words_match("Sh+B", "Delete current marker", "remove bookmark", "remove marker"));
+    assert(help_words_match("C", "Camera", NULL, ""));
+    assert(!help_words_match("C", "Camera", NULL, "zoom"));
+    assert(!help_words_match("Scroll", "Distance", "zoom", "zoom marker"));
+    printf("  PASS help_row_lit\n");
+}
+
 int main(void)
 {
     printf("apply_vehicle_selection:\n");
@@ -317,6 +345,9 @@ int main(void)
 
     printf("chord_feed_digit:\n");
     test_chord_feed_digit();
+
+    printf("help_row_lit:\n");
+    test_help_row_lit();
 
     printf("All ui_logic tests passed.\n");
     return 0;

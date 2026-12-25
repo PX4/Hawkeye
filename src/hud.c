@@ -1,5 +1,4 @@
 #include "hud.h"
-#include "hud_help.h"
 #include "hud_instruments.h"
 #include "hud_transport.h"
 #include "hud_telemetry.h"
@@ -597,11 +596,6 @@ void hud_draw(const hud_t *h, const vehicle_t *vehicles,
                            h->font_label, h->font_value,
                            dim_color, value_color, warn, climb_color,
                            secondary_h, s);
-    }
-
-    // Help overlay
-    if (h->show_help) {
-        hud_draw_help(h->font_value, h->font_label, screen_w, screen_h, theme);
     }
 }
 

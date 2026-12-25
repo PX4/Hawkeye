@@ -41,6 +41,7 @@
 #include "vehicle.h"
 #include "scene.h"
 #include "hud.h"
+#include "hud_help.h"
 #include "tactical_hud.h"
 #include "ui_logic.h"
 #include "debug_panel.h"
@@ -52,6 +53,8 @@
 #include "replay_conflict.h"
 #include "ui_marker_input.h"
 #include "correlation.h"
+
+static help_search_t help_search;
 
 static void log_heap(const char *label) {
     struct mallinfo mi = mallinfo();
@@ -679,7 +682,8 @@ static void frame(void *arg) {
     // ── Input handling (main.c:674-1171) ────────────────────────────────────
     // Dialog, when active, captures all keyboard input. Mirrors native's
     // blocking draw_prompt_dialog semantics without blocking the frame loop.
-    if (!g.marker_input.active && !g.dialog.active) {
+    bool help_typing = !g.marker_input.active && !g.dialog.active && hud_help_update(&help_search, &g.hud.show_help);
+    if (!g.marker_input.active && !g.dialog.active && !help_typing) {
         camera_mode_t cam_before = g.scene.cam_mode;
         scene_handle_input(&g.scene);
         if (g.scene.cam_mode != cam_before) hud_toast(&g.hud, TextFormat("%s Camera", scene_camera_name(&g.scene)), 2.0f);
@@ -716,11 +720,6 @@ static void frame(void *arg) {
         // Per-drone color refresh on theme change (main.c:796-798)
         for (int i = 0; i < g.vehicle_count; i++)
             g.vehicles[i].color = g.scene.theme->drone_palette[i];
-
-        // ? help overlay (main.c:801)
-        if (IsKeyPressed(KEY_SLASH) &&
-            (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)))
-            g.hud.show_help = !g.hud.show_help;
 
         // H HUD mode cycle (main.c:806)
         if (IsKeyPressed(KEY_H)) {
@@ -859,7 +858,7 @@ static void frame(void *arg) {
     g.last_selected_for_insuf = g.selected;
 
     // ── Replay playback controls (main.c:977-1171) ──────────────────────────
-    if (g.log_loaded && !g.marker_input.active && !g.dialog.active) {
+    if (g.log_loaded && !g.marker_input.active && !g.dialog.active && !help_typing) {
         bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
         bool ctrl  = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
         int  nrf   = g.vehicle_count;
@@ -1289,6 +1288,12 @@ static void frame(void *arg) {
                                   all_user_md, all_sys_md, g.vehicle_count);
             }
         }
+
+        if (g.hud.show_help)
+            hud_draw_help(g.hud.font_value, g.hud.font_label, sw, sh, g.scene.theme,
+                          help_state(g.hud.is_replay, g.vehicle_count, g.vehicle_count, g.hud.mode == HUD_TACTICAL,
+                                     g.scene.cam_mode == CAM_MODE_FREE, g.scene.ortho_mode != ORTHO_NONE),
+                          &help_search);
 
         // Debug panel (main.c:1392)
         {

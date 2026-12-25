@@ -18,6 +18,7 @@
 #include "vehicle.h"
 #include "scene.h"
 #include "hud.h"
+#include "hud_help.h"
 #include "ui_logic.h"
 #include "debug_panel.h"
 #include "ortho_panel.h"
@@ -490,6 +491,7 @@ int main(int argc, char *argv[]) {
 
     // Marker label input state
     bool show_marker_labels = true;
+    help_search_t help_search = {0};
     marker_input_t marker_input = {0};
     marker_input.target = -1;
 
@@ -740,8 +742,9 @@ int main(int argc, char *argv[]) {
             UnloadDroppedFiles(dropped);
         }
 
-        // Handle input (blocked during marker label entry)
-        if (!marker_input.active) {
+        // Handle input (blocked during marker label entry and while help is open)
+        bool help_typing = !marker_input.active && hud_help_update(&help_search, &hud.show_help);
+        if (!marker_input.active && !help_typing) {
         camera_mode_t cam_before = scene.cam_mode;
         scene_handle_input(&scene);
         if (scene.cam_mode != cam_before) hud_toast(&hud, TextFormat("%s Camera", scene_camera_name(&scene)), 2.0f);
@@ -867,11 +870,6 @@ int main(int argc, char *argv[]) {
         {
             for (int i = 0; i < vehicle_count; i++)
                 vehicles[i].color = scene.theme->drone_palette[group_palette_slot(group_of, i, THEME_DRONE_PALETTE_SIZE)];
-        }
-
-        // Help overlay toggle (? key = Shift+/)
-        if (IsKeyPressed(KEY_SLASH) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) {
-            hud.show_help = !hud.show_help;
         }
 
         // Cycle HUD mode: Console → Tactical → Off
@@ -1044,7 +1042,7 @@ int main(int argc, char *argv[]) {
         }
 
         // Live: I draws between the last two samples, one sample interval behind. Off draws each sample as it arrives.
-        if (!is_replay && !marker_input.active && IsKeyPressed(KEY_I)) {
+        if (!is_replay && !marker_input.active && !help_typing && IsKeyPressed(KEY_I)) {
             bool interp = !sources[selected].playback.interpolation;
             for (int i = 0; i < vehicle_count; i++)
                 sources[i].playback.interpolation = interp;
@@ -1057,7 +1055,7 @@ int main(int argc, char *argv[]) {
                                        (int)(sources[selected].playback.interp_delay_s * 1000.0f + 0.5f)), 2.0f);
 
         // Replay playback controls (apply to all sources)
-        if (is_replay && !marker_input.active) {
+        if (is_replay && !marker_input.active && !help_typing) {
             bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
             bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
             int nrf = num_replay_files > 0 ? num_replay_files : 1;
@@ -1538,6 +1536,12 @@ int main(int argc, char *argv[]) {
                                       all_user_md, all_sys_md, vehicle_count);
                 }
             }
+
+            if (hud.show_help)
+                hud_draw_help(hud.font_value, hud.font_label, GetScreenWidth(), GetScreenHeight(), scene.theme,
+                              help_state(is_replay, num_replay_files, vehicle_count, hud.mode == HUD_TACTICAL,
+                                         scene.cam_mode == CAM_MODE_FREE, scene.ortho_mode != ORTHO_NONE),
+                              &help_search);
 
             // Debug panel
             {

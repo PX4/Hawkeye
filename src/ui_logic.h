@@ -205,4 +205,55 @@ static inline int chord_feed_digit(int *chord_val, int digit, int vehicle_count)
     return CHORD_PENDING;
 }
 
+/* ── Help overlay ─────────────────────────────────────────────────────────── */
+
+// what a help row needs before its key does anything
+enum {
+    HELP_REPLAY     = 1 << 0,
+    HELP_LIVE       = 1 << 1,
+    HELP_MULTI      = 1 << 2,  // two or more vehicles
+    HELP_MULTI_FILE = 1 << 3,  // a replay of two or more logs
+    HELP_TACTICAL   = 1 << 4,
+    HELP_FREE_CAM   = 1 << 5,
+    HELP_ORTHO      = 1 << 6,  // a fullscreen ortho view
+};
+enum { HELP_SHIFT = 1, HELP_CTRL = 2, HELP_ALT = 4 };
+
+static inline unsigned help_state(bool replay, int files, int vehicles,
+                                  bool tactical, bool free_cam, bool ortho) {
+    return (replay ? HELP_REPLAY : HELP_LIVE) | (vehicles > 1 ? HELP_MULTI : 0)
+         | (replay && files > 1 ? HELP_MULTI_FILE : 0) | (tactical ? HELP_TACTICAL : 0)
+         | (free_cam ? HELP_FREE_CAM : 0) | (ortho ? HELP_ORTHO : 0);
+}
+
+// true when needle is empty or appears in hay, ignoring case
+static inline bool help_text_match(const char *hay, const char *needle) {
+    size_t n = strlen(needle);
+    for (; n && *hay; hay++) {
+        size_t i = 0;
+        while (i < n && hay[i] && (hay[i] | 32) == (needle[i] | 32)) i++;
+        if (i == n) return true;
+    }
+    return n == 0;
+}
+
+// true when every word of text is found in the key, the action or the row's other words
+static inline bool help_words_match(const char *key, const char *action, const char *also, const char *text) {
+    char word[32];
+    while (*text) {
+        size_t n = 0;
+        while (*text == ' ') text++;
+        while (*text && *text != ' ') { if (n < sizeof(word) - 1) word[n++] = *text; text++; }
+        word[n] = '\0';
+        if (n && !help_text_match(key, word) && !help_text_match(action, word)
+            && !(also && help_text_match(also, word))) return false;
+    }
+    return true;
+}
+
+// a row is lit when its key works right now and it uses every modifier being held
+static inline bool help_row_lit(unsigned needs, unsigned mods, unsigned state, unsigned held) {
+    return (needs & state) == needs && (mods & held) == held;
+}
+
 #endif /* UI_LOGIC_H */
