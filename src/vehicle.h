@@ -122,6 +122,16 @@ typedef struct {
     int trail_head;
     int trail_capacity;
     float trail_timer;
+    // the trail as it sits on the graphics card, one quad per segment
+    unsigned int trail_vao, trail_vbo;
+    int trail_gpu_cap;           // samples the buffer holds
+    int trail_gpu_head;          // trail_head at the last sync
+    int trail_gpu_count;         // trail_count at the last sync
+    float trail_gpu_seq;         // samples numbered so far
+    Vector3 trail_gpu_last;      // position of the newest synced sample
+    Vector3 trail_gpu_dir;       // direction into the newest synced sample, or its ribbon axis
+    bool trail_gpu_ribbon;       // the buffer holds ribbon data
+    const void *trail_gpu_theme; // theme the stored colors came from
     float current_time;          // set externally: current replay position (seconds)
     Vector3 trail_last_dir;  // direction of last recorded segment (for adaptive sampling)
     Shader lighting_shader;  // shared lighting shader (id=0 if none)
