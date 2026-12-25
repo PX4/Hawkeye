@@ -1434,7 +1434,7 @@ static Vector3 trail_sample_at_time(const vehicle_t *v, int start, float t, int 
                     p0.z + (p1.z - p0.z) * f };
 }
 
-#define CURTAIN_SEEK_BACK_S 0.5f   // s past the newest trail point before a curtain start counts as a seek back
+#define CURTAIN_SEEK_BACK_S 0.5f   // s past the replay clock before a curtain start counts as a seek back
 static float s_curtain_t0 = 0.0f;
 void vehicle_curtain_start(float t) { s_curtain_t0 = t; }
 
@@ -1532,8 +1532,8 @@ static void curtain_draw(const vehicle_t *va, const vehicle_t *vb,
     float b_hi = vb->trail_time[(start_b + vb->trail_count - 1) % vb->trail_capacity];
     float t_lo = (a_lo > b_lo) ? a_lo : b_lo;
     float t_hi = (a_hi < b_hi) ? a_hi : b_hi;
-    // a start this far past the newest trail point is a seek back, restart at the trail start
-    if (s_curtain_t0 > t_hi + CURTAIN_SEEK_BACK_S) s_curtain_t0 = t_lo;
+    // a start this far past the replay clock is a seek back, restart at the trail start
+    if (s_curtain_t0 > fmaxf(va->current_time, vb->current_time) + CURTAIN_SEEK_BACK_S) s_curtain_t0 = t_lo;
     if (s_curtain_t0 > t_lo) t_lo = s_curtain_t0;
     // the curtain runs on from the newest trail points to where the two drones are now
     float t_now = fminf(va->current_time, vb->current_time);
@@ -1542,7 +1542,7 @@ static void curtain_draw(const vehicle_t *va, const vehicle_t *vb,
     if (span < 0.001f) return;
 
     // Absolute time grid: existing columns never move as points arrive.
-    const float dt = 0.1f;
+    const float dt = 0.025f;
     float t_first = ceilf(t_lo / dt) * dt;
     if (t_first > t_hi) t_first = t_hi;
 
