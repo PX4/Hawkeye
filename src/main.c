@@ -456,7 +456,7 @@ int main(int argc, char *argv[]) {
     int chord_val = 0;          // digits typed so far, 0 for none
     double chord_time = 0.0;    // when first digit was pressed
     bool chord_shift = false;   // whether shift was held on first digit
-    int trail_mode = (num_replay_files > 1) ? 3 : 1;  // multi-drone defaults to ID trails
+    int trail_mode = (vehicle_count > 1) ? 3 : 1;  // multi-drone defaults to ID trails
     bool show_ground_track = false;  // ground projection off by default
     bool classic_colors = false;     // K key: toggle classic (red/blue) vs modern (yellow/purple)
     bool show_edge_indicators = true; // Ctrl+L: screen edge drone indicators
@@ -553,7 +553,8 @@ int main(int argc, char *argv[]) {
             }
             was_connected[i] = sources[i].connected;
 
-            vehicles[i].current_time = sources[i].playback.position_s;
+            // a live link has no replay position, so its trail samples take the session clock
+            vehicles[i].current_time = is_replay ? sources[i].playback.position_s : (float)GetTime();
             vehicle_update(&vehicles[i], &sources[i].state, &sources[i].home);
             // a VTOL state change flashes the attitude lines, and toasts for the selected vehicle
             if (sources[i].vtol_state != vehicles[i].vtol_state) {
@@ -902,7 +903,7 @@ int main(int argc, char *argv[]) {
         }
         // Shift+T: cycle correlation overlay (off → line → curtain → formation → off)
         if (IsKeyPressed(KEY_T) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))
-            && is_replay && num_replay_files > 1) {
+            && vehicle_count > 1) {
             corr_mode = (corr_mode + 1) % 4;
             // formation needs three drones
             if (corr_mode == 3 && hud.pinned_count < 2) corr_mode = 0;
@@ -913,7 +914,7 @@ int main(int argc, char *argv[]) {
         }
         // Cycle trail mode: off → trail → speed ribbon
         else if (IsKeyPressed(KEY_T)) {
-            int max_modes = (num_replay_files > 1) ? 4 : 3;
+            int max_modes = (vehicle_count > 1) ? 4 : 3;
             trail_mode = (trail_mode + 1) % max_modes;
             const char *trail_names[] = { "Trails Off", "Direction Trails", "Speed Ribbons", "ID Trails" };
             hud_toast(&hud, trail_names[trail_mode], 2.0f);
