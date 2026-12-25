@@ -1435,6 +1435,7 @@ static Vector3 trail_sample_at_time(const vehicle_t *v, int start, float t, int 
 }
 
 #define CURTAIN_SEEK_BACK_S 0.5f   // s past the replay clock before a curtain start counts as a seek back
+#define CURTAIN_MAX_M 200.0f       // m of flight a curtain covers before its oldest columns drop
 static float s_curtain_t0 = 0.0f;
 void vehicle_curtain_start(float t) { s_curtain_t0 = t; }
 
@@ -1517,6 +1518,18 @@ static void curtain_emit(const vehicle_t *va, const vehicle_t *vb,
 #undef CURTAIN_V
 }
 
+// trail time where the newest max_m of flight begin
+static float trail_time_back(const vehicle_t *v, int start, float max_m)
+{
+    float d = 0.0f;
+    for (int i = v->trail_count - 1; i > 0; i--) {
+        int i1 = (start + i) % v->trail_capacity, i0 = (start + i - 1) % v->trail_capacity;
+        d += Vector3Distance(v->trail[i1], v->trail[i0]);
+        if (d >= max_m) return v->trail_time[i0];
+    }
+    return v->trail_time[start];
+}
+
 static void curtain_draw(const vehicle_t *va, const vehicle_t *vb,
                          const theme_t *theme, Vector3 cam_pos, const float *xf) {
     if (va->trail_count < 2 || vb->trail_count < 2) return;
@@ -1535,6 +1548,9 @@ static void curtain_draw(const vehicle_t *va, const vehicle_t *vb,
     // a start this far past the replay clock is a seek back, restart at the trail start
     if (s_curtain_t0 > fmaxf(va->current_time, vb->current_time) + CURTAIN_SEEK_BACK_S) s_curtain_t0 = t_lo;
     if (s_curtain_t0 > t_lo) t_lo = s_curtain_t0;
+    // the curtain covers the newest stretch of flight, measured on the vehicle that flew farther
+    float t_len = fmaxf(trail_time_back(va, start_a, CURTAIN_MAX_M), trail_time_back(vb, start_b, CURTAIN_MAX_M));
+    if (t_len > t_lo) t_lo = t_len;
     // the curtain runs on from the newest trail points to where the two drones are now
     float t_now = fminf(va->current_time, vb->current_time);
     if (t_now < t_hi) t_now = t_hi;
