@@ -1449,7 +1449,7 @@ static Color curtain_color(const vehicle_t *v, int start, int walk, float speed_
 
 static void curtain_emit(const vehicle_t *va, const vehicle_t *vb,
                          int start_a, int start_b,
-                         float t_lo, float t_hi, float span,
+                         float t_lo, float t_hi, float t_now, float span,
                          float t_first, float dt, Vector3 cam_pos,
                          const theme_t *theme, int trail_mode, const float *xf)
 {
@@ -1467,14 +1467,23 @@ static void curtain_emit(const vehicle_t *va, const vehicle_t *vb,
     Vector3 pb0 = trail_sample_at_time(vb, start_b, t_lo, &walk_b);
     Color ca0 = curtain_color(va, start_a, walk_a, smax, theme, cmode);
     Color cb0 = curtain_color(vb, start_b, walk_b, smax, theme, cmode);
+    // a curtain younger than the newest trail point starts between that point and the drone
+    bool young = t_lo > t_hi;
+    if (young) {
+        float u = (t_lo - t_hi) / (t_now - t_hi);
+        pa0 = Vector3Lerp(pa0, va->position, u);
+        pb0 = Vector3Lerp(pb0, vb->position, u);
+    }
     float t = t_first;
+    bool tip = young;
     rlBegin(RL_TRIANGLES);
     while (1) {
-        float f = (t - t_lo) / span;
-        Vector3 pa1 = trail_sample_at_time(va, start_a, t, &walk_a);
-        Vector3 pb1 = trail_sample_at_time(vb, start_b, t, &walk_b);
-        Color ca1 = curtain_color(va, start_a, walk_a, smax, theme, cmode);
-        Color cb1 = curtain_color(vb, start_b, walk_b, smax, theme, cmode);
+        // the last column sits on the two drones, so the edge moves with them every frame
+        float f = tip ? 1.0f : (t - t_lo) / span;
+        Vector3 pa1 = tip ? va->position : trail_sample_at_time(va, start_a, t, &walk_a);
+        Vector3 pb1 = tip ? vb->position : trail_sample_at_time(vb, start_b, t, &walk_b);
+        Color ca1 = tip ? ca0 : curtain_color(va, start_a, walk_a, smax, theme, cmode);
+        Color cb1 = tip ? cb0 : curtain_color(vb, start_b, walk_b, smax, theme, cmode);
 
         // Alpha per column, not per quad, so the age fade is a ramp
         unsigned char aa0 = (unsigned char)(last_f * 160 * va->ghost_alpha);
@@ -1498,7 +1507,8 @@ static void curtain_emit(const vehicle_t *va, const vehicle_t *vb,
 
         pa0 = pa1; pb0 = pb1; ca0 = ca1; cb0 = cb1; last_f = f;
 
-        if (t >= t_hi) break;
+        if (tip) break;
+        if (t >= t_hi) { tip = true; continue; }
         int skip = xf ? 0 : trail_lod_skip(pa1, pb1, cam_pos);
         t += dt * (float)(1 + skip);
         if (t > t_hi) t = t_hi;
@@ -1525,7 +1535,10 @@ static void curtain_draw(const vehicle_t *va, const vehicle_t *vb,
     // a start this far past the newest trail point is a seek back, restart at the trail start
     if (s_curtain_t0 > t_hi + CURTAIN_SEEK_BACK_S) s_curtain_t0 = t_lo;
     if (s_curtain_t0 > t_lo) t_lo = s_curtain_t0;
-    float span = t_hi - t_lo;
+    // the curtain runs on from the newest trail points to where the two drones are now
+    float t_now = fminf(va->current_time, vb->current_time);
+    if (t_now < t_hi) t_now = t_hi;
+    float span = t_now - t_lo;
     if (span < 0.001f) return;
 
     // Absolute time grid: existing columns never move as points arrive.
@@ -1536,7 +1549,7 @@ static void curtain_draw(const vehicle_t *va, const vehicle_t *vb,
     rlDrawRenderBatchActive();
     rlDisableBackfaceCulling();   // one winding, visible from both sides
     rlDisableDepthMask();
-    curtain_emit(va, vb, start_a, start_b, t_lo, t_hi, span, t_first, dt, cam_pos,
+    curtain_emit(va, vb, start_a, start_b, t_lo, t_hi, t_now, span, t_first, dt, cam_pos,
                  theme, s_curtain_mode, xf);
     rlDrawRenderBatchActive();
     rlEnableBackfaceCulling();
