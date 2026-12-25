@@ -1105,6 +1105,7 @@ static void frame(void *arg) {
 
         BeginMode3D(g.scene.camera);
             scene_draw(&g.scene);
+            vehicle_draw_models_instanced(g.vehicles, g.vehicle_count, g.scene.theme, g.classic_colors);
             for (int i = 0; i < g.vehicle_count; i++) {
                 if (g.vehicles[i].active || g.vehicle_count == 1) {
                     vehicle_draw(&g.vehicles[i], g.scene.theme, i == g.selected,

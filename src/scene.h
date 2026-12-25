@@ -74,6 +74,7 @@ typedef struct {
     int seq_1988;        // key sequence tracker
     // Vehicle lighting shader
     Shader lighting_shader;
+    Shader instance_shader;  // lighting with one transform and tint per instance
     int loc_lightDir;
     int loc_ambient;
     int loc_matNormal;

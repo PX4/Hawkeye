@@ -215,6 +215,7 @@ void ortho_panel_render(ortho_panel_t *op, const vehicle_t *vehicles,
             ClearBackground(bg_col);
             BeginMode3D(op->cameras[v]);
                 // Draw vehicle models only (trail_mode=0, no trails in 3D)
+                vehicle_draw_models_instanced((vehicle_t *)vehicles, vehicle_count, theme, false);
                 for (int i = 0; i < vehicle_count; i++) {
                     // skip a vehicle more than one span from the view center on either view axis
                     Vector3 d = Vector3Subtract(vehicles[i].position, c);
