@@ -277,6 +277,10 @@ static struct hawkeye_state {
     bool          conflict_far;
     bool          has_tier3;
     double        ref_lat_rad, ref_lon_rad, min_alt;
+    int           ref_idx;                        // the log whose home is the shared origin
+    bool          was_origin_set[MAX_VEHICLES];
+    bool          origin_toast_due[MAX_VEHICLES]; // the HUD shows one toast at a time, so a second drone's waits its turn
+    bool          local_pos[MAX_VEHICLES];        // the position is from the local frame, before the first global position
     bool          takeoff_aligned;
     corr_state_t  corr[MAX_VEHICLES];
 
@@ -356,6 +360,8 @@ static void wasm_ds_poll(data_source_t *ds, float dt) {
     ds->state = r->state;
     ds->home  = r->home;
     ds->vtol_state = r->vtol_state;
+    ds->playback.global_pos = r->has_global_pos;
+    ds->playback.local_pos = r->last_pos_usec > 0 && !r->has_global_pos;
     ds->playback.current_nav_state = r->current_nav_state;
 
     uint64_t range = wasm_replay_duration_us(r);
@@ -600,6 +606,35 @@ static void frame(void *arg) {
                 g.vehicles[i].vtol_state = g.sources[i].vtol_state;
             }
             g.vehicles[i].sysid = g.sources[i].sysid;
+
+            if (g.vehicles[i].origin_set && !g.was_origin_set[i]) g.origin_toast_due[i] = true;
+            g.was_origin_set[i] = g.vehicles[i].origin_set;
+            if (g.origin_toast_due[i] && g.hud.toast_timer <= 0.0f) {
+                g.origin_toast_due[i] = false;
+                bool shared = g.vehicle_count > 1 && !g.ghost_mode && !g.ghost_mode_grid
+                              && g.vehicle_tier[i] != 3;
+                bool from_home = g.vehicle_tier[i] != 3;
+                char msg[128];
+                if (shared)
+                    snprintf(msg, sizeof(msg), "SHARED ORIGIN  DRONE %d HOME  %.5f %.5f  LOWEST HOME %.1f m MSL",
+                             g.ref_idx + 1, g.vehicles[i].lat0 * (180.0 / M_PI), g.vehicles[i].lon0 * (180.0 / M_PI),
+                             g.vehicles[i].alt0);
+                else
+                    snprintf(msg, sizeof(msg), "DRONE %d: ORIGIN FROM %s  %.5f %.5f  %.1f m MSL", i + 1,
+                             from_home ? "HOME" : "FIRST POSITION",
+                             g.vehicles[i].lat0 * (180.0 / M_PI), g.vehicles[i].lon0 * (180.0 / M_PI), g.vehicles[i].alt0);
+                // the shared toast is shown once, in the color of the drone whose home it came from
+                if (!shared || i == g.ref_idx)
+                    hud_toast_color(&g.hud, msg, 4.0f, g.vehicles[shared ? g.ref_idx : i].color);
+            }
+
+            bool local_now = g.vehicle_tier[i] != 3 && g.sources[i].playback.local_pos;
+            if (g.local_pos[i] && g.sources[i].playback.global_pos) {
+                char msg[64];
+                snprintf(msg, sizeof(msg), "DRONE %d: GPS LOCK  POSITION FROM GPS", i + 1);
+                hud_toast_color(&g.hud, msg, 4.0f, g.vehicles[i].color);
+            }
+            g.local_pos[i] = local_now;
 
             if (g.sources[i].connected && !g.vehicles[i].active) {       // main.c:531
                 g.vehicles[i].active = true;
@@ -1326,7 +1361,7 @@ static void frame(void *arg) {
         // HUD (main.c:1343)
         if (g.show_hud) {
             bool has_awaiting_gps = g.vehicles[g.selected].active &&
-                !g.vehicles[g.selected].origin_set && g.sources[g.selected].home.valid;
+                ((!g.vehicles[g.selected].origin_set && g.sources[g.selected].home.valid) || g.local_pos[g.selected]);
             hud_marker_data_t all_user_md[MAX_VEHICLES] = {0};
             hud_marker_data_t all_sys_md[MAX_VEHICLES] = {0};
             for (int i = 0; i < g.vehicle_count; i++) {
@@ -1665,9 +1700,11 @@ int hawkeye_finalize_multi_load(int mode) {
     g.ref_lat_rad = 0.0;
     g.ref_lon_rad = 0.0;
     g.min_alt     = 0.0;
+    g.ref_idx     = -1;
     if (count > 1) {
         for (int i = 0; i < count; i++) {
             if (g.sources[i].home.valid) {
+                g.ref_idx = i;
                 g.ref_lat_rad = g.sources[i].home.lat / 1e7 * (M_PI / 180.0);
                 g.ref_lon_rad = g.sources[i].home.lon / 1e7 * (M_PI / 180.0);
                 break;
@@ -1714,6 +1751,9 @@ int hawkeye_finalize_multi_load(int mode) {
     memset(g.was_connected, 0, sizeof(g.was_connected));
     memset(g.prev_playback_pos, 0, sizeof(g.prev_playback_pos));
     memset(g.last_pos, 0, sizeof(g.last_pos));
+    memset(g.was_origin_set, 0, sizeof(g.was_origin_set));
+    memset(g.origin_toast_due, 0, sizeof(g.origin_toast_due));
+    memset(g.local_pos, 0, sizeof(g.local_pos));
     memset(g.insufficient_data, 0, sizeof(g.insufficient_data));
     g.insufficient_check_frames = 0;
     g.insufficient_toasted = false;
