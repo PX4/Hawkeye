@@ -256,7 +256,20 @@ void wasm_replay_seek(wasm_replay_ctx_t *ctx, float target_s) {
     ctx->home_cursor       = home_idx       < 0 ? 0 : home_idx + 1;
     ctx->statustext_cursor = statustext_idx < 0 ? 0 : statustext_idx + 1;
 
+    // the position source is re-derived at the seek point, so a seek to before the first global
+    // position uses the local frame
+    ctx->has_global_pos = false;
     ctx->prev_gpos_usec = 0;
+    ctx->last_pos_usec = 0;
+    ctx->gpos_vx = ctx->gpos_vy = ctx->gpos_vz = 0.0f;
+
+    ctx->current_nav_state = 0xFF;
+    for (int i = ctx->mode_change_count - 1; i >= 0; i--) {
+        if (ctx->mode_changes[i].time_s <= (float)effective_s) {
+            ctx->current_nav_state = ctx->mode_changes[i].nav_state;
+            break;
+        }
+    }
 
     advance_cursors_to(ctx, target_us);
     interpolate_position(ctx, target_us);
