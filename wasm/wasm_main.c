@@ -1168,6 +1168,7 @@ static void frame(void *arg) {
 
         bool fs_ortho = (g.scene.ortho_mode != ORTHO_NONE);
         int  tm_3d    = fs_ortho ? 0 : g.trail_mode;
+        vehicle_set_curtain_mode(g.trail_mode, g.corr_mode == 2 && g.hud.pinned_count > 0);
 
         BeginMode3D(g.scene.camera);
             scene_draw(&g.scene);
