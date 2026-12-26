@@ -755,6 +755,7 @@ static void frame(void *arg) {
             && g.log_loaded && g.vehicle_count > 1) {
             g.corr_mode = (g.corr_mode + 1) % 4;
             if (g.corr_mode == 3 && g.hud.pinned_count < 2) g.corr_mode = 0;
+            if (g.corr_mode == 2) vehicle_curtain_start(g.vehicles[g.selected].current_time);
             const char *names[] = { "Correlation Off", "Correlation Line", "Correlation Curtain",
                                     "Correlation Formation" };
             hud_toast(&g.hud, names[g.corr_mode], 2.0f);
