@@ -67,7 +67,7 @@ static void log_heap(const char *label) {
 
 #define MAX_VEHICLES 16
 #define EARTH_RADIUS 6371000.0
-#define CHORD_TIMEOUT_S 0.3
+#define CHORD_TIMEOUT_S 0.5       // longest gap between the digits of a drone number
 // share of the window a framed group fills in the console HUD, the bar takes the bottom
 #define GROUP_FIT_W 0.90f
 #define GROUP_FIT_H 0.70f
@@ -246,7 +246,7 @@ static struct hawkeye_state {
     // Selection + chord
     int           selected;
     int           prev_selected;
-    int           chord_first;
+    int           chord_val;                      // digits typed so far, 0 for none
     double        chord_time;
     bool          chord_shift;
 
@@ -865,44 +865,36 @@ static void frame(void *arg) {
                 }
                 g.hud.pinned_count = 0;
                 memset(g.hud.pinned, -1, sizeof(g.hud.pinned));
-                g.chord_first = -1;
+                g.chord_val = 0;
             }
-            // Number-key drone selection with two-digit chord for 10-16
+            // number keys and the number pad select a drone, digits typed one after another
             {
                 int digit = -1;
                 for (int k = KEY_ZERO; k <= KEY_NINE; k++) {
                     if (IsKeyPressed(k)) { digit = k - KEY_ZERO; break; }
+                }
+                for (int k = KEY_KP_0; k <= KEY_KP_9 && digit < 0; k++) {
+                    if (IsKeyPressed(k)) { digit = k - KEY_KP_0; break; }
                 }
 
                 bool shift_held = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
                 bool ctrl_held = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
                 bool alt_held  = IsKeyDown(KEY_LEFT_ALT)     || IsKeyDown(KEY_RIGHT_ALT);
 
-                if (g.chord_first >= 0 && GetTime() - g.chord_time > CHORD_TIMEOUT_S) {
-                    int idx = g.chord_first - 1;
-                    if (idx >= 0 && idx < g.vehicle_count)
-                        apply_vehicle_selection_hud(&g.hud, idx, g.chord_shift, &g.selected, g.vehicle_count);
-                    g.chord_first = -1;
+                // after the timeout the digits typed so far are the number
+                if (g.chord_val > 0 && GetTime() - g.chord_time > CHORD_TIMEOUT_S) {
+                    if (g.chord_val - 1 < g.vehicle_count)
+                        apply_vehicle_selection_hud(&g.hud, g.chord_val - 1, g.chord_shift, &g.selected, g.vehicle_count);
+                    g.chord_val = 0;
                 }
 
                 if (digit >= 0 && !ctrl_held && !alt_held) {
-                    if (g.chord_first >= 0) {
-                        int two_digit = g.chord_first * 10 + digit;
-                        int idx = two_digit - 1;
-                        g.chord_first = -1;
-                        if (idx >= 0 && idx < g.vehicle_count)
-                            apply_vehicle_selection_hud(&g.hud, idx, g.chord_shift, &g.selected, g.vehicle_count);
-                    } else if (digit >= 1 && digit <= 9) {
-                        if (g.vehicle_count > 9) {
-                            g.chord_first = digit;
-                            g.chord_time = GetTime();
-                            g.chord_shift = shift_held;
-                        } else {
-                            int idx = digit - 1;
-                            if (idx < g.vehicle_count)
-                                apply_vehicle_selection_hud(&g.hud, idx, shift_held, &g.selected, g.vehicle_count);
-                        }
-                    }
+                    if (g.chord_val == 0) g.chord_shift = shift_held;
+                    int r = chord_feed_digit(&g.chord_val, digit, g.vehicle_count);
+                    if (r >= 0)
+                        apply_vehicle_selection_hud(&g.hud, r, g.chord_shift, &g.selected, g.vehicle_count);
+                    else if (r == CHORD_PENDING)
+                        g.chord_time = GetTime();
                 }
             }
         }
@@ -1560,7 +1552,7 @@ int hawkeye_init(const char *canvas_id, int width, int height) {
     // Match main.c:421-465 defaults
     g.selected      = 0;
     g.prev_selected = 0;
-    g.chord_first   = -1;
+    g.chord_val     = 0;
     g.trail_mode    = 1;
     g.show_ground_track = false;
     g.classic_colors = false;
