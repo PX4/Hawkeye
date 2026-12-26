@@ -138,6 +138,12 @@ void hawkeye_seek(double seconds);
 EMSCRIPTEN_KEEPALIVE
 int hawkeye_get_conflict_flags(void);
 
+// Color vehicles by group, the --groups option of the desktop app. `sizes` is a
+// list of group sizes such as "4,4,8" in file order. An empty string clears it.
+// Applies to the loaded logs and to later loads.
+EMSCRIPTEN_KEEPALIVE
+void hawkeye_set_groups(const char *sizes);
+
 // Accept a .mvt theme file as raw bytes (drag-drop replacement for native's
 // IsFileDropped handler). `name` is the filename used as the MEMFS key so
 // theme_load_mvt's fopen path has something to open. Returns 0 on success.

@@ -278,6 +278,7 @@ static struct hawkeye_state {
     bool          has_tier3;
     double        ref_lat_rad, ref_lon_rad, min_alt;
     int           ref_idx;                        // the log whose home is the shared origin
+    int           group_of[MAX_VEHICLES];         // 1 based color group per vehicle, 0 for none
     bool          was_origin_set[MAX_VEHICLES];
     bool          origin_toast_due[MAX_VEHICLES]; // the HUD shows one toast at a time, so a second drone's waits its turn
     bool          local_pos[MAX_VEHICLES];        // the position is from the local frame, before the first global position
@@ -771,7 +772,7 @@ static void frame(void *arg) {
 
         // Per-drone color refresh on theme change (main.c:796-798)
         for (int i = 0; i < g.vehicle_count; i++)
-            g.vehicles[i].color = g.scene.theme->drone_palette[i];
+            g.vehicles[i].color = g.scene.theme->drone_palette[group_palette_slot(g.group_of, i, THEME_DRONE_PALETTE_SIZE)];
 
         // H HUD mode cycle (main.c:806)
         if (IsKeyPressed(KEY_H) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) {
@@ -1668,7 +1669,7 @@ int hawkeye_finalize_multi_load(int mode) {
     // Vehicles (main.c:251-254)
     for (int i = 0; i < count; i++) {
         vehicle_init_ex(&g.vehicles[i], MODEL_QUADROTOR, g.scene.lighting_shader, 36000);
-        g.vehicles[i].color = g.scene.theme->drone_palette[i % 16];
+        g.vehicles[i].color = g.scene.theme->drone_palette[group_palette_slot(g.group_of, i, THEME_DRONE_PALETTE_SIZE)];
         vehicle_set_type(&g.vehicles[i], g.replays[i].vehicle_type);
         g.vehicles[i].origin_set = false;
         g.vehicles[i].origin_wait_count = 0;
@@ -1800,6 +1801,14 @@ int hawkeye_finalize_multi_load(int mode) {
 // Bits: bit0 = conflict_detected, bit1 = conflict_far. Returns 0 if no log or
 // single drone. Intended for Phase 2 dialog wiring.
 EMSCRIPTEN_KEEPALIVE
+void hawkeye_set_groups(const char *sizes) {
+    memset(g.group_of, 0, sizeof(g.group_of));
+    if (sizes) parse_groups(sizes, g.group_of, MAX_VEHICLES);
+    if (!g.initialized || !g.log_loaded) return;
+    for (int i = 0; i < g.vehicle_count; i++)
+        g.vehicles[i].color = g.scene.theme->drone_palette[group_palette_slot(g.group_of, i, THEME_DRONE_PALETTE_SIZE)];
+}
+
 int hawkeye_get_conflict_flags(void) {
     if (!g.initialized || g.vehicle_count < 2) return 0;
     conflict_result_t cr = replay_detect_conflict(g.sources, g.vehicle_count);
