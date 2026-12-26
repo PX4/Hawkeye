@@ -68,6 +68,9 @@ static void log_heap(const char *label) {
 #define MAX_VEHICLES 16
 #define EARTH_RADIUS 6371000.0
 #define CHORD_TIMEOUT_S 0.3
+// share of the window a framed group fills in the console HUD, the bar takes the bottom
+#define GROUP_FIT_W 0.90f
+#define GROUP_FIT_H 0.70f
 
 // ---------------------------------------------------------------------------
 // GLSL 330 → GLES 300 es shader patcher. SetLoadFileTextCallback routes every
@@ -236,6 +239,9 @@ static struct hawkeye_state {
     bool          show_hud;
     float         saved_chase_distance;
     tactical_fit_state_t tac_fit;
+    Vector3 frame_off;               // eased offset from the selected drone to the group center
+    float frame_r, frame_d;
+    float span_base, span_last, pspan_base, pspan_last, chase_base, chase_last;
 
     // Selection + chord
     int           selected;
@@ -1072,9 +1078,61 @@ static void frame(void *arg) {
     // Debug panel update (main.c:1174)
     debug_panel_update(&g.dbg_panel, frame_dt);
 
-    // Camera update (main.c:1177)
+    // with a correlation mode on, the views center on and fit the g.selected and pinned drones
+    Vector3 sel_pos = g.vehicles[g.selected].position;
     {
-        Vector3 cam_target = g.vehicles[g.selected].position;
+        // the group is each member's position plus its own model size
+        const vehicle_t *member[HUD_MAX_PINNED + 1];
+        int mn = 0;
+        member[mn++] = &g.vehicles[g.selected];
+        Vector3 lo = sel_pos, hi = sel_pos;
+        if (g.corr_mode > 0) {
+            for (int p = 0; p < g.hud.pinned_count && mn <= HUD_MAX_PINNED; p++) {
+                int i = g.hud.pinned[p];
+                if (i < 0 || i >= g.vehicle_count || i == g.selected || !g.vehicles[i].active) continue;
+                member[mn++] = &g.vehicles[i];
+                lo = Vector3Min(lo, g.vehicles[i].position);
+                hi = Vector3Max(hi, g.vehicles[i].position);
+            }
+        }
+        Vector3 center = Vector3Scale(Vector3Add(lo, hi), 0.5f);
+        Vector3 want_off = Vector3Subtract(center, sel_pos);
+        float want_r = 0.0f, want_d = 0.0f;
+        if (mn > 1) {
+            float off[HUD_MAX_PINNED + 1][3], rad[HUD_MAX_PINNED + 1];
+            for (int i = 0; i < mn; i++) {
+                Vector3 o = Vector3Subtract(member[i]->position, center);
+                off[i][0] = o.x; off[i][1] = o.y; off[i][2] = o.z;
+                rad[i] = vehicle_model_radius(member[i]);
+                want_r = fmaxf(want_r, Vector3Length(o) + rad[i]);
+            }
+            // Tactical fits the group between the speed and altitude tags, as it does one vehicle.
+            // The console fits the view above its bar.
+            bool tac = g.hud.mode != HUD_CONSOLE;
+            float yaw = g.scene.chase_yaw + (g.scene.chase_lock_heading ? g.scene.chase_heading : 0.0f);
+            want_d = group_fit_distance(off, rad, mn, yaw, g.scene.chase_pitch, scene_px_per_m(&g.scene),
+                                        GetScreenWidth() * (tac ? TACTICAL_TAG_GAP : GROUP_FIT_W),
+                                        GetScreenHeight() * GROUP_FIT_H, tac ? TACTICAL_AIM_UP : 0.0f);
+        }
+        float dt = GetFrameTime();
+        // widens fast, tightens slowly
+        g.frame_off = Vector3Lerp(g.frame_off, want_off, 1.0f - expf(-4.0f * dt));
+        g.frame_r += (want_r - g.frame_r) * (1.0f - expf(-(want_r > g.frame_r ? 4.0f : 1.0f) * dt));
+        g.frame_d += (want_d - g.frame_d) * (1.0f - expf(-(want_d > g.frame_d ? 4.0f : 1.0f) * dt));
+
+        float span_fit = g.frame_r * 2.2f;
+        g.scene.ortho_span = fit_floor(g.scene.ortho_span, &g.span_base, &g.span_last, span_fit);
+        g.ortho.ortho_span = fit_floor(g.ortho.ortho_span, &g.pspan_base, &g.pspan_last, span_fit);
+        if (g.scene.ortho_mode == ORTHO_NONE && CAM_ORBITS(g.scene.cam_mode))
+            g.scene.chase_distance = fit_floor(g.scene.chase_distance, &g.chase_base, &g.chase_last, g.frame_d);
+        // room to zoom out past the group
+        g.scene.chase_group_max = g.frame_d * 4.0f;
+    }
+    Vector3 group_pos = Vector3Add(sel_pos, g.frame_off);
+
+    // the camera follows the group center, FPV stays on the g.selected vehicle
+    {
+        Vector3 cam_target = g.scene.cam_mode == CAM_MODE_FPV ? sel_pos : group_pos;
         if (g.hud.mode != HUD_CONSOLE)
             cam_target.y += g.scene.chase_distance * TACTICAL_AIM_UP;
         g.scene.chase_time_scale = g.sources[g.selected].playback.paused ? 0.0f : g.sources[g.selected].playback.speed;
@@ -1084,8 +1142,9 @@ static void frame(void *arg) {
 
     // Ortho panel render (main.c:1186)
     if (g.ortho.visible || g.hud.mode == HUD_TACTICAL) {
-        ortho_panel_update(&g.ortho, g.vehicles[g.selected].position);
+        ortho_panel_update(&g.ortho, group_pos);
         g.ortho.tactical = g.hud.mode == HUD_TACTICAL;
+        g.ortho.group_r = g.frame_r;
         ortho_panel_render(&g.ortho, g.vehicles, g.vehicle_count,
                            g.selected, g.scene.theme,
                            g.corr_mode, g.hud.pinned, g.hud.pinned_count);
