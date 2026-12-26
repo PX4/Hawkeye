@@ -728,7 +728,11 @@ static void frame(void *arg) {
             g.vehicles[i].color = g.scene.theme->drone_palette[i];
 
         // H HUD mode cycle (main.c:806)
-        if (IsKeyPressed(KEY_H)) {
+        if (IsKeyPressed(KEY_H) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) {
+            // Shift+H: attitude overlay in the tactical HUD
+            g.hud.show_attitude = !g.hud.show_attitude;
+            hud_toast(&g.hud, g.hud.show_attitude ? "Attitude overlay on" : "Attitude overlay off", 2.0f);
+        } else if (IsKeyPressed(KEY_H)) {
             g.hud.mode = (g.hud.mode + 1) % HUD_MODE_COUNT;
             const char *mode_names[] = { "Console HUD", "Tactical HUD", "HUD Off" };
             hud_toast(&g.hud, mode_names[g.hud.mode], 2.0f);
@@ -1352,6 +1356,7 @@ static void frame(void *arg) {
                          all_user_md, all_sys_md, g.vehicle_count,
                          g.ghost_mode, g.has_tier3, has_awaiting_gps);
             } else if (g.hud.mode == HUD_TACTICAL) {
+                g.hud.in_ortho = g.scene.ortho_mode != ORTHO_NONE;
                 tactical_hud_draw(&g.hud, g.vehicles, g.sources, g.vehicle_count,
                                   g.selected, sw, sh, g.scene.theme, g.ghost_mode,
                                   g.has_tier3, has_awaiting_gps,
