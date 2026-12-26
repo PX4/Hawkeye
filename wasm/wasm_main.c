@@ -744,12 +744,19 @@ static void frame(void *arg) {
             }
         }
 
-        // Shift+T correlation cycle (main.c:822)
+        // formation needs three drones, so it ends when the pins fall below two
+        if (g.corr_mode == 3 && g.hud.pinned_count < 2) {
+            g.corr_mode = 0;
+            hud_toast(&g.hud, "Correlation Off", 2.0f);
+        }
+        // Shift+T correlation cycle (off, line, curtain, formation)
         if (IsKeyPressed(KEY_T) &&
             (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))
             && g.log_loaded && g.vehicle_count > 1) {
-            g.corr_mode = (g.corr_mode + 1) % 3;
-            const char *names[] = { "Correlation Off", "Correlation Line", "Correlation Curtain" };
+            g.corr_mode = (g.corr_mode + 1) % 4;
+            if (g.corr_mode == 3 && g.hud.pinned_count < 2) g.corr_mode = 0;
+            const char *names[] = { "Correlation Off", "Correlation Line", "Correlation Curtain",
+                                    "Correlation Formation" };
             hud_toast(&g.hud, names[g.corr_mode], 2.0f);
         }
         // T trail cycle (main.c:829)
@@ -1230,6 +1237,9 @@ static void frame(void *arg) {
             }
 
             // Correlation overlay (main.c:1274)
+            if (g.corr_mode == 3)
+                vehicle_draw_formation(g.vehicles, g.vehicle_count, g.selected, g.hud.pinned, g.hud.pinned_count,
+                                       g.scene.theme);
             if (g.corr_mode > 0 && g.hud.pinned_count > 0) {
                 for (int p = 0; p < g.hud.pinned_count; p++) {
                     int pidx = g.hud.pinned[p];
