@@ -355,6 +355,7 @@ static void wasm_ds_poll(data_source_t *ds, float dt) {
 
     ds->state = r->state;
     ds->home  = r->home;
+    ds->vtol_state = r->vtol_state;
     ds->playback.current_nav_state = r->current_nav_state;
 
     uint64_t range = wasm_replay_duration_us(r);
@@ -588,6 +589,16 @@ static void frame(void *arg) {
 
             g.vehicles[i].current_time = g.sources[i].playback.position_s;   // main.c:526
             vehicle_update(&g.vehicles[i], &g.sources[i].state, &g.sources[i].home);
+            // a VTOL state change flashes the attitude lines, and toasts for the selected vehicle
+            if (g.sources[i].vtol_state != g.vehicles[i].vtol_state) {
+                static const char *vtol_names[] = { "", "Transition to Fixed Wing", "Transition to Multicopter",
+                                                    "Multicopter", "Fixed Wing" };
+                if (g.vehicles[i].vtol_state && g.sources[i].vtol_state <= 4) {
+                    g.vehicles[i].mode_flash = 1.0f;
+                    if (i == g.selected) hud_toast(&g.hud, vtol_names[g.sources[i].vtol_state], 2.0f);
+                }
+                g.vehicles[i].vtol_state = g.sources[i].vtol_state;
+            }
             g.vehicles[i].sysid = g.sources[i].sysid;
 
             if (g.sources[i].connected && !g.vehicles[i].active) {       // main.c:531
