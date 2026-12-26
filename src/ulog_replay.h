@@ -53,6 +53,7 @@ typedef struct {
 
     int vstatus_type_offset;    // vehicle_status: vehicle_type
     int vstatus_is_vtol_offset; // vehicle_status: is_vtol
+    int vstatus_tailsitter_offset; // vehicle_status: is_vtol_tailsitter
     int vstatus_nav_state_offset; // vehicle_status: nav_state
     int vstatus_in_trans_offset;  // vehicle_status: in_transition_mode
     int vstatus_to_fw_offset;     // vehicle_status: in_transition_to_fw

@@ -87,7 +87,9 @@ static void decode_vstatus(const ulog_data_msg_t *dmsg,
     // PX4 vehicle_type enum → MAVLink MAV_TYPE, matching the inline mapping
     // that used to live in process_message.
     if (is_vtol) {
-        ev->vehicle_type = 22; // MAV_TYPE_VTOL_FIXEDROTOR
+        bool tailsitter = cache->vstatus_tailsitter_offset >= 0 &&
+                          ulog_parser_get_uint8(dmsg, cache->vstatus_tailsitter_offset);
+        ev->vehicle_type = tailsitter ? 23 : 22; // MAV_TYPE_VTOL_TAILSITTER or MAV_TYPE_VTOL_FIXEDROTOR
     } else {
         switch (px4_type) {
             case 1:  ev->vehicle_type = 2;  break; // ROTARY_WING → QUADROTOR
@@ -277,6 +279,7 @@ int ulog_replay_init(ulog_replay_ctx_t *ctx, const char *filepath) {
         int vs_fmt = ctx->parser.subs[ctx->sub_vehicle_status].format_idx;
         ctx->cache.vstatus_type_offset = ulog_parser_find_field(&ctx->parser, vs_fmt, "vehicle_type");
         ctx->cache.vstatus_is_vtol_offset = ulog_parser_find_field(&ctx->parser, vs_fmt, "is_vtol");
+        ctx->cache.vstatus_tailsitter_offset = ulog_parser_find_field(&ctx->parser, vs_fmt, "is_vtol_tailsitter");
         ctx->cache.vstatus_nav_state_offset = ulog_parser_find_field(&ctx->parser, vs_fmt, "nav_state");
         ctx->cache.vstatus_in_trans_offset = ulog_parser_find_field(&ctx->parser, vs_fmt, "in_transition_mode");
         ctx->cache.vstatus_to_fw_offset = ulog_parser_find_field(&ctx->parser, vs_fmt, "in_transition_to_fw");
@@ -327,7 +330,9 @@ int ulog_replay_init(ulog_replay_ctx_t *ctx, const char *filepath) {
                     bool is_vtol = ctx->cache.vstatus_is_vtol_offset >= 0 &&
                                    ulog_parser_get_uint8(&scan_msg, ctx->cache.vstatus_is_vtol_offset);
                     if (is_vtol) {
-                        ctx->vehicle_type = 22;
+                        bool tailsitter = ctx->cache.vstatus_tailsitter_offset >= 0 &&
+                                          ulog_parser_get_uint8(&scan_msg, ctx->cache.vstatus_tailsitter_offset);
+                        ctx->vehicle_type = tailsitter ? 23 : 22;
                     } else {
                         switch (px4_type) {
                             case 1: ctx->vehicle_type = 2;  break;

@@ -19,6 +19,8 @@ void tactical_hud_draw(const hud_t *h, const vehicle_t *vehicles,
 #define TACTICAL_TAG_GAP 0.5f
 // the camera aims this share of its distance above the vehicle
 #define TACTICAL_AIM_UP  0.10f
+// the notification and toast lines at the top end this far down the screen, as a share of its height
+#define TACTICAL_NOTE_BOTTOM (80.0f / 1080.0f)
 
 // Share of the gap a vehicle fills when tactical comes up, between half and all of it.
 // Wings reach the tag points. The scroll wheel is free from there.
@@ -31,9 +33,11 @@ static inline float tactical_entry_fit(const vehicle_t *v) {
 }
 
 // camera distance at which the selected vehicle's width fills frac of the gap between the tags
+// and its top stays below the notification lines
 static inline float tactical_fit_distance(const scene_t *s, const vehicle_t *v, float frac) {
     return vehicle_chase_fit_distance(v, scene_px_per_m(s), s->chase_pitch, TACTICAL_AIM_UP,
-                                      TACTICAL_TAG_GAP * GetScreenWidth() * frac);
+                                      TACTICAL_TAG_GAP * GetScreenWidth() * frac,
+                                      (0.5f - TACTICAL_NOTE_BOTTOM) * GetScreenHeight());
 }
 
 // keeps the user's zoom when the selected vehicle or the window shape changes

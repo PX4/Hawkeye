@@ -841,8 +841,13 @@ void vehicle_update(vehicle_t *v, const hil_state_t *state, const home_position_
     v->fw_mix = fixed_wing ? fminf(v->fw_mix + mix_step, 1.0f) : fmaxf(v->fw_mix - mix_step, 0.0f);
     v->mode_flash = fmaxf(v->mode_flash - GetFrameTime() / MODE_FLASH_S, 0.0f);
 
-    // Derived telemetry from NED quaternion
+    // Derived telemetry from NED quaternion. A tailsitter's attitude is measured from its hover
+    // stance, so in fixed wing flight the readouts turn 90 degrees of pitch to its cruise stance
     float nw = qw, nx = qx, ny = qy, nz = qz;
+    if (v->model_group == GROUP_TAILSITTER && v->fw_mix > 0.0f) {
+        float half = v->fw_mix * 45.0f * DEG2RAD, c = cosf(half), s = sinf(half);
+        nw = qw * c - qy * s; nx = qx * c - qz * s; ny = qw * s + qy * c; nz = qx * s + qz * c;
+    }
     if (nw < 0.0f) { nw = -nw; nx = -nx; ny = -ny; nz = -nz; }
 
     float prev_heading = v->heading_deg;
@@ -986,14 +991,14 @@ float vehicle_model_radius(const vehicle_t *v) {
 }
 
 float vehicle_chase_fit_distance(const vehicle_t *v, float px_per_m, float pitch,
-                                 float aim_up, float width_px) {
+                                 float aim_up, float width_px, float top_px) {
     if (width_px <= 0.0f) return 0.0f;
     Matrix m = MatrixMultiply(MatrixScale(v->model_scale, v->model_scale, v->model_scale),
                               vehicle_base_rot(v));
     float k = 2.0f * px_per_m / width_px, sp = sinf(pitch), cp = cosf(pitch);
     // each vertex needs the origin this deep to stay inside the width, which is how far it
     // sits toward the camera plus the depth its own sideways offset takes
-    float depth = 0.0f;
+    float depth = 0.0f, tall = 0.0f;
     for (int i = 0; i < v->model.meshCount; i++) {
         const Mesh *mesh = &v->model.meshes[i];
         for (int j = 0; mesh->vertices && j < mesh->vertexCount; j++) {
@@ -1001,9 +1006,14 @@ float vehicle_chase_fit_distance(const vehicle_t *v, float px_per_m, float pitch
             Vector3 c = Vector3Transform((Vector3){ p[0], p[1], p[2] }, m);
             float need = c.y * sp + c.z * cp + fabsf(c.x) * k;
             if (need > depth) depth = need;
+            // the same for the height above screen center, top_px at most
+            float rise = (c.y * cp - c.z * sp) * px_per_m + (c.y * sp + c.z * cp) * top_px;
+            if (rise > tall) tall = rise;
         }
     }
-    return depth / (1.0f + aim_up * sp);
+    float by_width = depth / (1.0f + aim_up * sp);
+    float by_height = top_px > 0.0f ? tall / (top_px * (1.0f + aim_up * sp) + aim_up * cp * px_per_m) : 0.0f;
+    return fmaxf(by_width, by_height);
 }
 
 static void model_role_colors(const theme_t *theme, bool classic_colors, Color *role_colors) {
