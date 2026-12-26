@@ -360,7 +360,7 @@ static void wasm_ds_poll(data_source_t *ds, float dt) {
     uint64_t range = wasm_replay_duration_us(r);
     if (range > 0) {
         ds->playback.duration_s = (float)((double)range / 1e6);
-        ds->playback.position_s = (float)(r->wall_accum - r->time_offset_s);
+        ds->playback.position_s = (float)r->wall_accum;
         if (ds->playback.position_s < 0.0f) ds->playback.position_s = 0.0f;
         if (ds->playback.position_s > ds->playback.duration_s)
             ds->playback.position_s = ds->playback.duration_s;
@@ -377,7 +377,7 @@ static void wasm_ds_seek(data_source_t *ds, float target_s) {
     ds->playback.current_nav_state = r->current_nav_state;
     uint64_t range = wasm_replay_duration_us(r);
     if (range > 0) {
-        ds->playback.position_s = (float)(r->wall_accum - r->time_offset_s);
+        ds->playback.position_s = (float)r->wall_accum;
         if (ds->playback.position_s < 0.0f) ds->playback.position_s = 0.0f;
         ds->playback.progress = ds->playback.position_s / ds->playback.duration_s;
     }
