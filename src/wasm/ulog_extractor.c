@@ -85,6 +85,7 @@ typedef struct {
     int aspd_ias_offset, aspd_tas_offset;
 
     int vstatus_type_offset, vstatus_is_vtol_offset, vstatus_nav_state_offset;
+    int vstatus_in_trans_offset, vstatus_to_fw_offset;
 
     int home_lat_offset, home_lon_offset, home_alt_offset, home_valid_hpos_offset;
 } field_cache_t;
@@ -385,6 +386,8 @@ static void resolve_subs_and_cache(walker_t *w) {
         w->cache.vstatus_type_offset      = find_field(f, "vehicle_type");
         w->cache.vstatus_is_vtol_offset   = find_field(f, "is_vtol");
         w->cache.vstatus_nav_state_offset = find_field(f, "nav_state");
+        w->cache.vstatus_in_trans_offset  = find_field(f, "in_transition_mode");
+        w->cache.vstatus_to_fw_offset     = find_field(f, "in_transition_to_fw");
     }
 
     if (w->sub_home_pos >= 0) {
@@ -531,7 +534,10 @@ static void extract_vstatus(walker_t *w, uint64_t ts_us, const uint8_t *payload)
     ev.vehicle_type = mav_type;
     ev.is_vtol = is_vtol;
     ev.nav_state = nav;
-    ev.vtol_state = 0;
+    // MAV_VTOL_STATE: 1 to fixed wing, 2 to multicopter, 3 multicopter, 4 fixed wing
+    bool in_trans = w->cache.vstatus_in_trans_offset >= 0 && read_uint8_at(payload, w->cache.vstatus_in_trans_offset);
+    bool to_fw = w->cache.vstatus_to_fw_offset >= 0 && read_uint8_at(payload, w->cache.vstatus_to_fw_offset);
+    ev.vtol_state = !is_vtol ? 0 : in_trans ? (to_fw ? 1 : 2) : px4_type == 2 ? 4 : 3;
     memset(ev._pad, 0, sizeof(ev._pad));
     ulog_timeline_append_vstatus(w->out->timeline, &ev);
 

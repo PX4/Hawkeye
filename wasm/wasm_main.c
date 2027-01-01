@@ -67,7 +67,10 @@ static void log_heap(const char *label) {
 
 #define MAX_VEHICLES 16
 #define EARTH_RADIUS 6371000.0
-#define CHORD_TIMEOUT_S 0.3
+#define CHORD_TIMEOUT_S 0.5       // longest gap between the digits of a drone number
+// share of the window a framed group fills in the console HUD, the bar takes the bottom
+#define GROUP_FIT_W 0.90f
+#define GROUP_FIT_H 0.70f
 
 // ---------------------------------------------------------------------------
 // GLSL 330 → GLES 300 es shader patcher. SetLoadFileTextCallback routes every
@@ -236,11 +239,14 @@ static struct hawkeye_state {
     bool          show_hud;
     float         saved_chase_distance;
     tactical_fit_state_t tac_fit;
+    Vector3 frame_off;               // eased offset from the selected drone to the group center
+    float frame_r, frame_d;
+    float span_base, span_last, pspan_base, pspan_last, chase_base, chase_last;
 
     // Selection + chord
     int           selected;
     int           prev_selected;
-    int           chord_first;
+    int           chord_val;                      // digits typed so far, 0 for none
     double        chord_time;
     bool          chord_shift;
 
@@ -271,6 +277,11 @@ static struct hawkeye_state {
     bool          conflict_far;
     bool          has_tier3;
     double        ref_lat_rad, ref_lon_rad, min_alt;
+    int           ref_idx;                        // the log whose home is the shared origin
+    int           group_of[MAX_VEHICLES];         // 1 based color group per vehicle, 0 for none
+    bool          was_origin_set[MAX_VEHICLES];
+    bool          origin_toast_due[MAX_VEHICLES]; // the HUD shows one toast at a time, so a second drone's waits its turn
+    bool          local_pos[MAX_VEHICLES];        // the position is from the local frame, before the first global position
     bool          takeoff_aligned;
     corr_state_t  corr[MAX_VEHICLES];
 
@@ -349,12 +360,15 @@ static void wasm_ds_poll(data_source_t *ds, float dt) {
 
     ds->state = r->state;
     ds->home  = r->home;
+    ds->vtol_state = r->vtol_state;
+    ds->playback.global_pos = r->has_global_pos;
+    ds->playback.local_pos = r->last_pos_usec > 0 && !r->has_global_pos;
     ds->playback.current_nav_state = r->current_nav_state;
 
     uint64_t range = wasm_replay_duration_us(r);
     if (range > 0) {
         ds->playback.duration_s = (float)((double)range / 1e6);
-        ds->playback.position_s = (float)(r->wall_accum - r->time_offset_s);
+        ds->playback.position_s = (float)r->wall_accum;
         if (ds->playback.position_s < 0.0f) ds->playback.position_s = 0.0f;
         if (ds->playback.position_s > ds->playback.duration_s)
             ds->playback.position_s = ds->playback.duration_s;
@@ -371,7 +385,7 @@ static void wasm_ds_seek(data_source_t *ds, float target_s) {
     ds->playback.current_nav_state = r->current_nav_state;
     uint64_t range = wasm_replay_duration_us(r);
     if (range > 0) {
-        ds->playback.position_s = (float)(r->wall_accum - r->time_offset_s);
+        ds->playback.position_s = (float)r->wall_accum;
         if (ds->playback.position_s < 0.0f) ds->playback.position_s = 0.0f;
         ds->playback.progress = ds->playback.position_s / ds->playback.duration_s;
     }
@@ -582,7 +596,46 @@ static void frame(void *arg) {
 
             g.vehicles[i].current_time = g.sources[i].playback.position_s;   // main.c:526
             vehicle_update(&g.vehicles[i], &g.sources[i].state, &g.sources[i].home);
+            // a VTOL state change flashes the attitude lines, and toasts for the selected vehicle
+            if (g.sources[i].vtol_state != g.vehicles[i].vtol_state) {
+                static const char *vtol_names[] = { "", "Transition to Fixed Wing", "Transition to Multicopter",
+                                                    "Multicopter", "Fixed Wing" };
+                if (g.vehicles[i].vtol_state && g.sources[i].vtol_state <= 4) {
+                    g.vehicles[i].mode_flash = 1.0f;
+                    if (i == g.selected) hud_toast(&g.hud, vtol_names[g.sources[i].vtol_state], 2.0f);
+                }
+                g.vehicles[i].vtol_state = g.sources[i].vtol_state;
+            }
             g.vehicles[i].sysid = g.sources[i].sysid;
+
+            if (g.vehicles[i].origin_set && !g.was_origin_set[i]) g.origin_toast_due[i] = true;
+            g.was_origin_set[i] = g.vehicles[i].origin_set;
+            if (g.origin_toast_due[i] && g.hud.toast_timer <= 0.0f) {
+                g.origin_toast_due[i] = false;
+                bool shared = g.vehicle_count > 1 && !g.ghost_mode && !g.ghost_mode_grid
+                              && g.vehicle_tier[i] != 3;
+                bool from_home = g.vehicle_tier[i] != 3;
+                char msg[128];
+                if (shared)
+                    snprintf(msg, sizeof(msg), "SHARED ORIGIN  DRONE %d HOME  %.5f %.5f  LOWEST HOME %.1f m MSL",
+                             g.ref_idx + 1, g.vehicles[i].lat0 * (180.0 / M_PI), g.vehicles[i].lon0 * (180.0 / M_PI),
+                             g.vehicles[i].alt0);
+                else
+                    snprintf(msg, sizeof(msg), "DRONE %d: ORIGIN FROM %s  %.5f %.5f  %.1f m MSL", i + 1,
+                             from_home ? "HOME" : "FIRST POSITION",
+                             g.vehicles[i].lat0 * (180.0 / M_PI), g.vehicles[i].lon0 * (180.0 / M_PI), g.vehicles[i].alt0);
+                // the shared toast is shown once, in the color of the drone whose home it came from
+                if (!shared || i == g.ref_idx)
+                    hud_toast_color(&g.hud, msg, 4.0f, g.vehicles[shared ? g.ref_idx : i].color);
+            }
+
+            bool local_now = g.vehicle_tier[i] != 3 && g.sources[i].playback.local_pos;
+            if (g.local_pos[i] && g.sources[i].playback.global_pos) {
+                char msg[64];
+                snprintf(msg, sizeof(msg), "DRONE %d: GPS LOCK  POSITION FROM GPS", i + 1);
+                hud_toast_color(&g.hud, msg, 4.0f, g.vehicles[i].color);
+            }
+            g.local_pos[i] = local_now;
 
             if (g.sources[i].connected && !g.vehicles[i].active) {       // main.c:531
                 g.vehicles[i].active = true;
@@ -719,10 +772,14 @@ static void frame(void *arg) {
 
         // Per-drone color refresh on theme change (main.c:796-798)
         for (int i = 0; i < g.vehicle_count; i++)
-            g.vehicles[i].color = g.scene.theme->drone_palette[i];
+            g.vehicles[i].color = g.scene.theme->drone_palette[group_palette_slot(g.group_of, i, THEME_DRONE_PALETTE_SIZE)];
 
         // H HUD mode cycle (main.c:806)
-        if (IsKeyPressed(KEY_H)) {
+        if (IsKeyPressed(KEY_H) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) {
+            // Shift+H: attitude overlay in the tactical HUD
+            g.hud.show_attitude = !g.hud.show_attitude;
+            hud_toast(&g.hud, g.hud.show_attitude ? "Attitude overlay on" : "Attitude overlay off", 2.0f);
+        } else if (IsKeyPressed(KEY_H)) {
             g.hud.mode = (g.hud.mode + 1) % HUD_MODE_COUNT;
             const char *mode_names[] = { "Console HUD", "Tactical HUD", "HUD Off" };
             hud_toast(&g.hud, mode_names[g.hud.mode], 2.0f);
@@ -738,12 +795,20 @@ static void frame(void *arg) {
             }
         }
 
-        // Shift+T correlation cycle (main.c:822)
+        // formation needs three drones, so it ends when the pins fall below two
+        if (g.corr_mode == 3 && g.hud.pinned_count < 2) {
+            g.corr_mode = 0;
+            hud_toast(&g.hud, "Correlation Off", 2.0f);
+        }
+        // Shift+T correlation cycle (off, line, curtain, formation)
         if (IsKeyPressed(KEY_T) &&
             (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))
             && g.log_loaded && g.vehicle_count > 1) {
-            g.corr_mode = (g.corr_mode + 1) % 3;
-            const char *names[] = { "Correlation Off", "Correlation Line", "Correlation Curtain" };
+            g.corr_mode = (g.corr_mode + 1) % 4;
+            if (g.corr_mode == 3 && g.hud.pinned_count < 2) g.corr_mode = 0;
+            if (g.corr_mode == 2) vehicle_curtain_start(g.vehicles[g.selected].current_time);
+            const char *names[] = { "Correlation Off", "Correlation Line", "Correlation Curtain",
+                                    "Correlation Formation" };
             hud_toast(&g.hud, names[g.corr_mode], 2.0f);
         }
         // T trail cycle (main.c:829)
@@ -800,44 +865,36 @@ static void frame(void *arg) {
                 }
                 g.hud.pinned_count = 0;
                 memset(g.hud.pinned, -1, sizeof(g.hud.pinned));
-                g.chord_first = -1;
+                g.chord_val = 0;
             }
-            // Number-key drone selection with two-digit chord for 10-16
+            // number keys and the number pad select a drone, digits typed one after another
             {
                 int digit = -1;
                 for (int k = KEY_ZERO; k <= KEY_NINE; k++) {
                     if (IsKeyPressed(k)) { digit = k - KEY_ZERO; break; }
+                }
+                for (int k = KEY_KP_0; k <= KEY_KP_9 && digit < 0; k++) {
+                    if (IsKeyPressed(k)) { digit = k - KEY_KP_0; break; }
                 }
 
                 bool shift_held = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
                 bool ctrl_held = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
                 bool alt_held  = IsKeyDown(KEY_LEFT_ALT)     || IsKeyDown(KEY_RIGHT_ALT);
 
-                if (g.chord_first >= 0 && GetTime() - g.chord_time > CHORD_TIMEOUT_S) {
-                    int idx = g.chord_first - 1;
-                    if (idx >= 0 && idx < g.vehicle_count)
-                        apply_vehicle_selection_hud(&g.hud, idx, g.chord_shift, &g.selected, g.vehicle_count);
-                    g.chord_first = -1;
+                // after the timeout the digits typed so far are the number
+                if (g.chord_val > 0 && GetTime() - g.chord_time > CHORD_TIMEOUT_S) {
+                    if (g.chord_val - 1 < g.vehicle_count)
+                        apply_vehicle_selection_hud(&g.hud, g.chord_val - 1, g.chord_shift, &g.selected, g.vehicle_count);
+                    g.chord_val = 0;
                 }
 
                 if (digit >= 0 && !ctrl_held && !alt_held) {
-                    if (g.chord_first >= 0) {
-                        int two_digit = g.chord_first * 10 + digit;
-                        int idx = two_digit - 1;
-                        g.chord_first = -1;
-                        if (idx >= 0 && idx < g.vehicle_count)
-                            apply_vehicle_selection_hud(&g.hud, idx, g.chord_shift, &g.selected, g.vehicle_count);
-                    } else if (digit >= 1 && digit <= 9) {
-                        if (g.vehicle_count > 9) {
-                            g.chord_first = digit;
-                            g.chord_time = GetTime();
-                            g.chord_shift = shift_held;
-                        } else {
-                            int idx = digit - 1;
-                            if (idx < g.vehicle_count)
-                                apply_vehicle_selection_hud(&g.hud, idx, shift_held, &g.selected, g.vehicle_count);
-                        }
-                    }
+                    if (g.chord_val == 0) g.chord_shift = shift_held;
+                    int r = chord_feed_digit(&g.chord_val, digit, g.vehicle_count);
+                    if (r >= 0)
+                        apply_vehicle_selection_hud(&g.hud, r, g.chord_shift, &g.selected, g.vehicle_count);
+                    else if (r == CHORD_PENDING)
+                        g.chord_time = GetTime();
                 }
             }
         }
@@ -1072,9 +1129,61 @@ static void frame(void *arg) {
     // Debug panel update (main.c:1174)
     debug_panel_update(&g.dbg_panel, frame_dt);
 
-    // Camera update (main.c:1177)
+    // with a correlation mode on, the views center on and fit the g.selected and pinned drones
+    Vector3 sel_pos = g.vehicles[g.selected].position;
     {
-        Vector3 cam_target = g.vehicles[g.selected].position;
+        // the group is each member's position plus its own model size
+        const vehicle_t *member[HUD_MAX_PINNED + 1];
+        int mn = 0;
+        member[mn++] = &g.vehicles[g.selected];
+        Vector3 lo = sel_pos, hi = sel_pos;
+        if (g.corr_mode > 0) {
+            for (int p = 0; p < g.hud.pinned_count && mn <= HUD_MAX_PINNED; p++) {
+                int i = g.hud.pinned[p];
+                if (i < 0 || i >= g.vehicle_count || i == g.selected || !g.vehicles[i].active) continue;
+                member[mn++] = &g.vehicles[i];
+                lo = Vector3Min(lo, g.vehicles[i].position);
+                hi = Vector3Max(hi, g.vehicles[i].position);
+            }
+        }
+        Vector3 center = Vector3Scale(Vector3Add(lo, hi), 0.5f);
+        Vector3 want_off = Vector3Subtract(center, sel_pos);
+        float want_r = 0.0f, want_d = 0.0f;
+        if (mn > 1) {
+            float off[HUD_MAX_PINNED + 1][3], rad[HUD_MAX_PINNED + 1];
+            for (int i = 0; i < mn; i++) {
+                Vector3 o = Vector3Subtract(member[i]->position, center);
+                off[i][0] = o.x; off[i][1] = o.y; off[i][2] = o.z;
+                rad[i] = vehicle_model_radius(member[i]);
+                want_r = fmaxf(want_r, Vector3Length(o) + rad[i]);
+            }
+            // Tactical fits the group between the speed and altitude tags, as it does one vehicle.
+            // The console fits the view above its bar.
+            bool tac = g.hud.mode != HUD_CONSOLE;
+            float yaw = g.scene.chase_yaw + (g.scene.chase_lock_heading ? g.scene.chase_heading : 0.0f);
+            want_d = group_fit_distance(off, rad, mn, yaw, g.scene.chase_pitch, scene_px_per_m(&g.scene),
+                                        GetScreenWidth() * (tac ? TACTICAL_TAG_GAP : GROUP_FIT_W),
+                                        GetScreenHeight() * GROUP_FIT_H, tac ? TACTICAL_AIM_UP : 0.0f);
+        }
+        float dt = GetFrameTime();
+        // widens fast, tightens slowly
+        g.frame_off = Vector3Lerp(g.frame_off, want_off, 1.0f - expf(-4.0f * dt));
+        g.frame_r += (want_r - g.frame_r) * (1.0f - expf(-(want_r > g.frame_r ? 4.0f : 1.0f) * dt));
+        g.frame_d += (want_d - g.frame_d) * (1.0f - expf(-(want_d > g.frame_d ? 4.0f : 1.0f) * dt));
+
+        float span_fit = g.frame_r * 2.2f;
+        g.scene.ortho_span = fit_floor(g.scene.ortho_span, &g.span_base, &g.span_last, span_fit);
+        g.ortho.ortho_span = fit_floor(g.ortho.ortho_span, &g.pspan_base, &g.pspan_last, span_fit);
+        if (g.scene.ortho_mode == ORTHO_NONE && CAM_ORBITS(g.scene.cam_mode))
+            g.scene.chase_distance = fit_floor(g.scene.chase_distance, &g.chase_base, &g.chase_last, g.frame_d);
+        // room to zoom out past the group
+        g.scene.chase_group_max = g.frame_d * 4.0f;
+    }
+    Vector3 group_pos = Vector3Add(sel_pos, g.frame_off);
+
+    // the camera follows the group center, FPV stays on the g.selected vehicle
+    {
+        Vector3 cam_target = g.scene.cam_mode == CAM_MODE_FPV ? sel_pos : group_pos;
         if (g.hud.mode != HUD_CONSOLE)
             cam_target.y += g.scene.chase_distance * TACTICAL_AIM_UP;
         g.scene.chase_time_scale = g.sources[g.selected].playback.paused ? 0.0f : g.sources[g.selected].playback.speed;
@@ -1084,8 +1193,9 @@ static void frame(void *arg) {
 
     // Ortho panel render (main.c:1186)
     if (g.ortho.visible || g.hud.mode == HUD_TACTICAL) {
-        ortho_panel_update(&g.ortho, g.vehicles[g.selected].position);
+        ortho_panel_update(&g.ortho, group_pos);
         g.ortho.tactical = g.hud.mode == HUD_TACTICAL;
+        g.ortho.group_r = g.frame_r;
         ortho_panel_render(&g.ortho, g.vehicles, g.vehicle_count,
                            g.selected, g.scene.theme,
                            g.corr_mode, g.hud.pinned, g.hud.pinned_count);
@@ -1101,6 +1211,7 @@ static void frame(void *arg) {
 
         bool fs_ortho = (g.scene.ortho_mode != ORTHO_NONE);
         int  tm_3d    = fs_ortho ? 0 : g.trail_mode;
+        vehicle_set_curtain_mode(g.trail_mode, g.corr_mode == 2 && g.hud.pinned_count > 0);
 
         BeginMode3D(g.scene.camera);
             scene_draw(&g.scene);
@@ -1171,6 +1282,9 @@ static void frame(void *arg) {
             }
 
             // Correlation overlay (main.c:1274)
+            if (g.corr_mode == 3)
+                vehicle_draw_formation(g.vehicles, g.vehicle_count, g.selected, g.hud.pinned, g.hud.pinned_count,
+                                       g.scene.theme);
             if (g.corr_mode > 0 && g.hud.pinned_count > 0) {
                 for (int p = 0; p < g.hud.pinned_count; p++) {
                     int pidx = g.hud.pinned[p];
@@ -1240,7 +1354,7 @@ static void frame(void *arg) {
         // HUD (main.c:1343)
         if (g.show_hud) {
             bool has_awaiting_gps = g.vehicles[g.selected].active &&
-                !g.vehicles[g.selected].origin_set && g.sources[g.selected].home.valid;
+                ((!g.vehicles[g.selected].origin_set && g.sources[g.selected].home.valid) || g.local_pos[g.selected]);
             hud_marker_data_t all_user_md[MAX_VEHICLES] = {0};
             hud_marker_data_t all_sys_md[MAX_VEHICLES] = {0};
             for (int i = 0; i < g.vehicle_count; i++) {
@@ -1281,6 +1395,7 @@ static void frame(void *arg) {
                          all_user_md, all_sys_md, g.vehicle_count,
                          g.ghost_mode, g.has_tier3, has_awaiting_gps);
             } else if (g.hud.mode == HUD_TACTICAL) {
+                g.hud.in_ortho = g.scene.ortho_mode != ORTHO_NONE;
                 tactical_hud_draw(&g.hud, g.vehicles, g.sources, g.vehicle_count,
                                   g.selected, sw, sh, g.scene.theme, g.ghost_mode,
                                   g.has_tier3, has_awaiting_gps,
@@ -1437,7 +1552,7 @@ int hawkeye_init(const char *canvas_id, int width, int height) {
     // Match main.c:421-465 defaults
     g.selected      = 0;
     g.prev_selected = 0;
-    g.chord_first   = -1;
+    g.chord_val     = 0;
     g.trail_mode    = 1;
     g.show_ground_track = false;
     g.classic_colors = false;
@@ -1546,7 +1661,7 @@ int hawkeye_finalize_multi_load(int mode) {
     // Vehicles (main.c:251-254)
     for (int i = 0; i < count; i++) {
         vehicle_init_ex(&g.vehicles[i], MODEL_QUADROTOR, g.scene.lighting_shader, 36000);
-        g.vehicles[i].color = g.scene.theme->drone_palette[i % 16];
+        g.vehicles[i].color = g.scene.theme->drone_palette[group_palette_slot(g.group_of, i, THEME_DRONE_PALETTE_SIZE)];
         vehicle_set_type(&g.vehicles[i], g.replays[i].vehicle_type);
         g.vehicles[i].origin_set = false;
         g.vehicles[i].origin_wait_count = 0;
@@ -1578,9 +1693,11 @@ int hawkeye_finalize_multi_load(int mode) {
     g.ref_lat_rad = 0.0;
     g.ref_lon_rad = 0.0;
     g.min_alt     = 0.0;
+    g.ref_idx     = -1;
     if (count > 1) {
         for (int i = 0; i < count; i++) {
             if (g.sources[i].home.valid) {
+                g.ref_idx = i;
                 g.ref_lat_rad = g.sources[i].home.lat / 1e7 * (M_PI / 180.0);
                 g.ref_lon_rad = g.sources[i].home.lon / 1e7 * (M_PI / 180.0);
                 break;
@@ -1627,6 +1744,9 @@ int hawkeye_finalize_multi_load(int mode) {
     memset(g.was_connected, 0, sizeof(g.was_connected));
     memset(g.prev_playback_pos, 0, sizeof(g.prev_playback_pos));
     memset(g.last_pos, 0, sizeof(g.last_pos));
+    memset(g.was_origin_set, 0, sizeof(g.was_origin_set));
+    memset(g.origin_toast_due, 0, sizeof(g.origin_toast_due));
+    memset(g.local_pos, 0, sizeof(g.local_pos));
     memset(g.insufficient_data, 0, sizeof(g.insufficient_data));
     g.insufficient_check_frames = 0;
     g.insufficient_toasted = false;
@@ -1673,6 +1793,14 @@ int hawkeye_finalize_multi_load(int mode) {
 // Bits: bit0 = conflict_detected, bit1 = conflict_far. Returns 0 if no log or
 // single drone. Intended for Phase 2 dialog wiring.
 EMSCRIPTEN_KEEPALIVE
+void hawkeye_set_groups(const char *sizes) {
+    memset(g.group_of, 0, sizeof(g.group_of));
+    if (sizes) parse_groups(sizes, g.group_of, MAX_VEHICLES);
+    if (!g.initialized || !g.log_loaded) return;
+    for (int i = 0; i < g.vehicle_count; i++)
+        g.vehicles[i].color = g.scene.theme->drone_palette[group_palette_slot(g.group_of, i, THEME_DRONE_PALETTE_SIZE)];
+}
+
 int hawkeye_get_conflict_flags(void) {
     if (!g.initialized || g.vehicle_count < 2) return 0;
     conflict_result_t cr = replay_detect_conflict(g.sources, g.vehicle_count);

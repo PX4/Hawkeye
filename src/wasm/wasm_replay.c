@@ -192,21 +192,17 @@ bool wasm_replay_advance(wasm_replay_ctx_t *ctx, float dt, float speed,
     const ulog_timeline_t *tl = ctl_of(ctx);
     if (!tl || tl->start_timestamp_us == 0) return false;
 
-    // Convert accumulated wall-clock time to a target log-relative timestamp,
-    // then to an absolute log timestamp.
+    // wall_accum is the shared replay clock, the offset moves this log along it
     ctx->wall_accum += (double)(dt * speed);
-    double log_rel_s = ctx->wall_accum - ctx->time_offset_s;
+    double log_rel_s = ctx->wall_accum + ctx->time_offset_s;
     uint64_t dur_us = tl->end_timestamp_us - tl->start_timestamp_us;
-
-    if (log_rel_s < 0.0) {
-        return true;  // still waiting for our aligned start
-    }
+    if (log_rel_s < 0.0) log_rel_s = 0.0;
 
     uint64_t rel_us = (uint64_t)(log_rel_s * 1e6);
 
     if (rel_us >= dur_us) {
         if (looping) {
-            ctx->wall_accum = ctx->time_offset_s;
+            ctx->wall_accum = 0.0;
             ctx->att_cursor = ctx->lpos_cursor = ctx->gpos_cursor = 0;
             ctx->aspd_cursor = ctx->vstatus_cursor = ctx->home_cursor = 0;
             ctx->statustext_cursor = 0;
@@ -237,7 +233,11 @@ void wasm_replay_seek(wasm_replay_ctx_t *ctx, float target_s) {
     // Mirror native's "seek_early + forward-scan to settle state" strategy.
     // Binary-search each cursor to a point slightly before the target, then
     // walk forward calling the shared apply helpers to rebuild coherent state.
-    uint64_t target_us = tl->start_timestamp_us + (uint64_t)(target_s * 1e6);
+    uint64_t dur_us = tl->end_timestamp_us - tl->start_timestamp_us;
+    double effective_s = (double)target_s + ctx->time_offset_s;
+    if (effective_s < 0.0) effective_s = 0.0;
+    if (effective_s > (double)dur_us / 1e6) effective_s = (double)dur_us / 1e6;
+    uint64_t target_us = tl->start_timestamp_us + (uint64_t)(effective_s * 1e6);
     uint64_t early_us = target_us > 1000000 ? target_us - 1000000 : tl->start_timestamp_us;
 
     int att_idx        = ulog_timeline_find_att_at       (tl, early_us);
@@ -256,12 +256,25 @@ void wasm_replay_seek(wasm_replay_ctx_t *ctx, float target_s) {
     ctx->home_cursor       = home_idx       < 0 ? 0 : home_idx + 1;
     ctx->statustext_cursor = statustext_idx < 0 ? 0 : statustext_idx + 1;
 
+    // the position source is re-derived at the seek point, so a seek to before the first global
+    // position uses the local frame
+    ctx->has_global_pos = false;
     ctx->prev_gpos_usec = 0;
+    ctx->last_pos_usec = 0;
+    ctx->gpos_vx = ctx->gpos_vy = ctx->gpos_vz = 0.0f;
+
+    ctx->current_nav_state = 0xFF;
+    for (int i = ctx->mode_change_count - 1; i >= 0; i--) {
+        if (ctx->mode_changes[i].time_s <= (float)effective_s) {
+            ctx->current_nav_state = ctx->mode_changes[i].nav_state;
+            break;
+        }
+    }
 
     advance_cursors_to(ctx, target_us);
     interpolate_position(ctx, target_us);
 
-    ctx->wall_accum = (double)target_s + ctx->time_offset_s;
+    ctx->wall_accum = (double)target_s;
 }
 
 void wasm_replay_close(wasm_replay_ctx_t *ctx) {

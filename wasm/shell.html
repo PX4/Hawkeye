@@ -191,6 +191,10 @@ import('./hawkeye.js').then(mod => {
     const rc = hawkeye_init('#hawkeye-canvas', cssW, cssH);
     log('hawkeye_init → ' + rc + ' (' + cssW + 'x' + cssH + ')');
 
+    // ?groups=4,4,8 colors vehicles by group, in file order
+    const groups = new URLSearchParams(location.search).get('groups');
+    if (groups) instance.ccall('hawkeye_set_groups', null, ['string'], [groups]);
+
     window._hawkeye = { instance, heapSet: (bytes) => {
         const ptr = instance._malloc(bytes.length);
         instance.HEAPU8.set(bytes, ptr);
@@ -270,6 +274,22 @@ document.getElementById('ulog-input').addEventListener('change', async (ev) => {
     if (hawkeye_get_duration) {
         logDuration = hawkeye_get_duration();
         log('duration: ' + fmtTime(logDuration));
+    }
+});
+// a .mvt theme file dropped on the page joins the themes V steps through
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    const h = window._hawkeye;
+    if (!h) return;
+    for (const file of Array.from(e.dataTransfer.files)) {
+        if (!file.name.toLowerCase().endsWith('.mvt')) continue;
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const ptr = h.heapSet(bytes);
+        const rc = h.instance.ccall('hawkeye_add_theme_bytes', 'number',
+                                    ['number', 'number', 'string'], [ptr, bytes.length, file.name]);
+        h.instance._free(ptr);
+        log('theme ' + file.name + ' → ' + rc);
     }
 });
 </script>
